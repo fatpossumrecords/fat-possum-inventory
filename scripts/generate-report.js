@@ -142,11 +142,12 @@ async function gistFetch(filename) {
 }
 
 async function gistWrite(filename, data) {
-  await fetch(`https://api.github.com/gists/${GIST_ID}`, {
+  const res = await fetch(`https://api.github.com/gists/${GIST_ID}`, {
     method: 'PATCH',
     headers: { 'Authorization': `token ${GIST_TOKEN}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ files: { [filename]: { content: JSON.stringify(data, null, 2) } } }),
   });
+  if (!res.ok) throw new Error(`Gist write failed for ${filename}: ${res.status}`);
 }
 
 // ── SCHEDULE CHECK ──────────────────────────────────────────────
@@ -162,31 +163,44 @@ async function shouldRun() {
   if (!schedule?.day) { console.log('No schedule — defaulting to 1st of the month'); schedule = { day: 1 }; }
 
   // Convert current UTC time to Central time (CDT = UTC-5, CST = UTC-6).
-  // Only the day-of-month matters now — the workflow's cron fires once daily,
-  // so there's no meaningful "hour" to check; the report goes out on the
-  // first (and only) run of the scheduled day.
   const now = new Date();
   const centralOffset = isCDT(now) ? -5 : -6;
   const centralDate = new Date(now.getTime() + centralOffset * 3600000);
+  return decideSend({ centralDate, scheduleDay: schedule.day, loadLog: () => gistFetch(LOG_GIST_FILE) });
+}
+
+// GitHub's scheduled runs are best-effort and often start many hours late, so a
+// run can miss the scheduled day entirely. Rather than sending only on that exact
+// day, send on the first run on or after it (up to CATCH_UP_DAYS late) that finds
+// no scheduled send logged for the month yet.
+const CATCH_UP_DAYS = 7;
+
+async function decideSend({ centralDate, scheduleDay, loadLog }) {
   const centralDay  = centralDate.getUTCDate();
+  const daysInMonth = new Date(Date.UTC(centralDate.getUTCFullYear(), centralDate.getUTCMonth() + 1, 0)).getUTCDate();
+  // A day like 31 in a 30-day month falls back to the month's last day.
+  const scheduledDay = Math.min(parseInt(scheduleDay) || 1, daysInMonth);
+  const daysLate     = centralDay - scheduledDay;
 
-  const scheduledDay = parseInt(schedule.day) || 1;
+  console.log(`Central date: ${centralDate.toISOString().slice(0,10)} | Scheduled day: ${scheduledDay}`);
 
-  console.log(`Central time: day=${centralDay} | Scheduled day: ${scheduledDay} | DST: ${isCDT(now)?'CDT':'CST'}`);
-
-  if (centralDay !== scheduledDay) {
-    console.log('Not scheduled day — skipping');
+  if (daysLate < 0 || daysLate > CATCH_UP_DAYS) {
+    console.log('Not in send window — skipping');
     return false;
   }
 
-  // Guard against double-sends if the workflow is ever run more than once
-  // on the scheduled day (e.g. a manual trigger plus the cron run).
+  // The log is what stops a catch-up run from sending twice in one month.
   const periodKey = `${centralDate.getUTCFullYear()}-${String(centralDate.getUTCMonth()+1).padStart(2,'0')}`;
-  let log = null;
+  let log;
   try {
-    log = await gistFetch(LOG_GIST_FILE);
+    log = await loadLog();
   } catch(e) {
     console.warn(`  Log fetch failed: ${e.message}`);
+    // Without the log we can't tell whether it already went out, so only the
+    // scheduled day itself sends (the previous behaviour); later days wait.
+    if (daysLate === 0) return true;
+    console.log('Past the scheduled day and send log unavailable — skipping to avoid a duplicate');
+    return false;
   }
   const alreadySent = (log?.runs || []).some(r => r.status === 'sent' && r.source === 'scheduled' && r.sentPeriodKey === periodKey);
   if (alreadySent) {
@@ -194,6 +208,7 @@ async function shouldRun() {
     return false;
   }
 
+  if (daysLate > 0) console.log(`Catching up: scheduled day was ${daysLate} day(s) ago and nothing sent yet`);
   return true;
 }
 
@@ -565,7 +580,12 @@ async function main() {
       log.runs.unshift(logEntry);
       if (log.runs.length > 100) log.runs = log.runs.slice(0, 100);
       await gistWrite(LOG_GIST_FILE, log);
-    } catch(e) { console.warn('Log save failed:', e.message); }
+    } catch(e) {
+      // The report went out, but without this log entry a later catch-up run
+      // can't see that and may send it again — fail the run so it's noticed.
+      console.error('Log save failed (report WAS sent; a later run may resend):', e.message);
+      process.exitCode = 1;
+    }
 
     console.log(`\n✅ Done! ${dataRows.length} rows, period: ${periodLabel}`);
 

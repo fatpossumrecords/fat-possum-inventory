@@ -2,7 +2,9 @@ name: Sales Report (Daily Check)
 
 on:
   schedule:
-    - cron: '0 10 * * *'  # 5:00 AM CDT / 4:00 AM CST daily
+    # Several tries a day: GitHub often starts scheduled runs hours late or drops
+    # them. The script sends once per month (catching up if the day was missed).
+    - cron: '0 10,14,18,20 * * *'  # 4 AM, 8 AM, noon, 2 PM CST (one hour later in CDT)
   workflow_dispatch:
     inputs:
       month_override:
