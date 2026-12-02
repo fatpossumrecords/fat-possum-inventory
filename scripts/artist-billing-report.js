@@ -111,6 +111,32 @@ function easypostCost(sh) {
   return parseFloat(sh.selected_rate.rate || 0) + extras;
 }
 
+// Total cost of the labels matched to one invoice. A UPS multi-box shipment
+// is one EasyPost order whose child labels each carry the WHOLE shipment's
+// rate, so summing them counts the cost once per box (a 10-box $182.26
+// shipment came out as $1,822.60). For each Packiyo shipment, when its labels
+// all show the same cost and Packiyo's shipment cost matches that single
+// figure better than the sum, count it once. Otherwise (e.g. USPS boxes,
+// each priced separately) sum the labels as before.
+function labelsCost(labels, pkShipments, invNum) {
+  const groups = new Map();
+  let total = 0;
+  labels.forEach(sh => {
+    const pk = (pkShipments || []).find(p => p.trackings.includes(norm(sh.tracking_code)));
+    if (pk) { if (!groups.has(pk)) groups.set(pk, []); groups.get(pk).push(sh); }
+    else total += easypostCost(sh) || 0;
+  });
+  groups.forEach((g, pk) => {
+    const costs = g.map(sh => easypostCost(sh) || 0);
+    const sum = costs.reduce((s, c) => s + c, 0);
+    const sameEach = g.length > 1 && costs.every(c => Math.abs(c - costs[0]) < 0.005);
+    const once = sameEach && Number.isFinite(pk.cost) && Math.abs(pk.cost - costs[0]) < Math.abs(pk.cost - sum);
+    if (once) console.log(`    ${invNum}: ${g.length}-box shipment, each label shows the full ${money(costs[0])} — counted once (Packiyo: ${money(pk.cost)})`);
+    total += once ? costs[0] : sum;
+  });
+  return total;
+}
+
 // Previous calendar month in Central time, or MONTH_OVERRIDE (YYYY-MM)
 function getPeriod() {
   let year, month;
@@ -154,16 +180,25 @@ async function main() {
     const invNum = INV_PREFIX + inv.number;
     let shippedAt = inv.shippedAt || null;
     let trackings = inv.trackingNumber ? [inv.trackingNumber] : [];
+    let pkShipments = []; // [{ cost, trackings }] — used to spot multi-box labels
     try {
       const res = await packiyoFetch(`/orders/${inv.packiyoOrderId}?include=shipments,shipments.shipment_trackings`);
       const shipments = (res.included || []).filter(i => i.type === 'shipments' && !/voided/i.test(i.attributes?.status_text || ''));
-      const tr = (res.included || []).filter(i => i.type === 'shipment-trackings').map(t => t.attributes?.tracking_number).filter(Boolean);
+      const trackingIncl = (res.included || []).filter(i => i.type === 'shipment-trackings');
+      const tr = trackingIncl.map(t => t.attributes?.tracking_number).filter(Boolean);
       if (shipments.length) shippedAt = shipments[0].attributes?.created_at || shippedAt;
       if (tr.length) trackings = tr;
+      const trById = {};
+      trackingIncl.forEach(t => { trById[t.id] = t.attributes?.tracking_number; });
+      pkShipments = shipments.map(s => {
+        let sTr = (s.relationships?.shipment_trackings?.data || []).map(r => trById[r.id]).filter(Boolean);
+        if (!sTr.length && shipments.length === 1) sTr = tr;
+        return { cost: parseFloat(s.attributes?.cost), trackings: sTr.map(norm) };
+      });
     } catch (e) {
       console.warn(`  ${invNum}: Packiyo lookup failed (${e.message}) — using saved app data`);
     }
-    if (shippedAt && centralMonthKey(shippedAt) === period.key) shipped.push({ inv, invNum, shippedAt, trackings });
+    if (shippedAt && centralMonthKey(shippedAt) === period.key) shipped.push({ inv, invNum, shippedAt, trackings, pkShipments });
   }
   console.log(`  ${shipped.length} shipped in ${period.label}`);
 
@@ -182,14 +217,14 @@ async function main() {
   // 3. Build rows
   const rows = [];
   const missing = [];
-  for (const { inv, invNum, shippedAt, trackings } of shipped) {
+  for (const { inv, invNum, shippedAt, trackings, pkShipments } of shipped) {
     const refs = [inv.packiyoOrderNum, invNum, inv.poNumber, inv.packiyoOrderId].filter(Boolean).map(norm);
     const matched = new Map();
     refs.forEach(r => (byRef[r] || []).forEach(sh => matched.set(sh.id, sh)));
     trackings.forEach(t => { const sh = byTracking[norm(t)]; if (sh) matched.set(sh.id, sh); });
 
     const labels = [...matched.values()];
-    const cost = labels.length ? Math.round(labels.reduce((s, sh) => s + (easypostCost(sh) || 0), 0) * 100) / 100 : null;
+    const cost = labels.length ? Math.round(labelsCost(labels, pkShipments, invNum) * 100) / 100 : null;
     const price = cost == null ? null : Math.round((cost + MATERIALS_FEE) * 100) / 100;
     const tracking = (labels.map(sh => sh.tracking_code).filter(Boolean).join(', ')) || trackings.join(', ');
     if (price == null) missing.push(invNum);
