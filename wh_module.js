@@ -340,6 +340,10 @@ window.runReplenishment = async function() {
       const order = openItemToOrder[item.id];
       if (!order) continue;
       if (/cancelled/i.test(order.attributes?.status_text || '')) continue;
+      // Held orders (pre-orders on operator hold, or held until a later date)
+      // won't be picked until they're released, and release waves ship from
+      // bulk, so they aren't pick-bin demand.
+      if (whIsHeldOrder(order)) continue;
       const orderNum = order.attributes?.number || order.attributes?.order_number || '';
       const a = item.attributes || {};
       const sku = a.sku || a.product_sku || a.variant_sku || a.item_sku || '';
@@ -365,7 +369,10 @@ window.runReplenishment = async function() {
     }
 
     whSetProgress(55, 'Building velocity map   ');
-    const velocityMap = whBuildVelocityMap(rawOrderItems, c);
+    // Leave pre-order / bulk waves out of the sales rate: they ship in one go
+    // at release and say nothing about day-to-day demand afterwards.
+    const waveOrderIds = new Set(orderResult.allData.filter(whIsWaveOrder).map(o => o.id));
+    const velocityMap = whBuildVelocityMap(rawOrderItems.filter(i => !waveOrderIds.has(i._orderId)), c);
 
     whSetStatus('Fetching products with locations   ');
     const prodResult = await whFetchAll('/products?include=location_products.location', 100, (p,t) => whSetStatus('Products: page ' + p + ' of ' + t));
@@ -421,6 +428,39 @@ window.runReplenishment = async function() {
 };
 
 // ------ VELOCITY MAP ------------------------------------------------------------------------------------------------------------------------------------------
+// An open order that won't be picked yet: on operator hold (how pre-orders
+// are held until release) or held until a date that hasn't come.
+function whIsHeldOrder(order) {
+  const a = order.attributes || {};
+  if (a.operator_hold && String(a.operator_hold) !== '0') return true;
+  if (a.hold_until && new Date(a.hold_until) > new Date()) return true;
+  return false;
+}
+
+// A fulfilled order that shipped as part of a wave rather than normal
+// day-to-day picking: tagged BULK-*, or it waited more than a week between
+// being placed and shipping (a pre-order or backorder released at once).
+const WH_WAVE_WAIT_DAYS = 7;
+function whIsWaveOrder(order) {
+  const a = order.attributes || {};
+  const tags = Array.isArray(a.tags) ? a.tags.join(',') : String(a.tags || '');
+  if (/(^|,)\s*BULK-/i.test(tags)) return true;
+  const placed = Date.parse(a.ordered_at || ''), shipped = Date.parse(a.fulfilled_at || '');
+  return Number.isFinite(placed) && Number.isFinite(shipped)
+    && (shipped - placed) > WH_WAVE_WAIT_DAYS * 86400000;
+}
+
+// SKUs in an active pre-order campaign (from the Pre-Orders page), lowercased.
+function whActivePreorderSkus() {
+  const set = new Set();
+  const campaigns = (typeof POState !== 'undefined' && POState.campaigns) || [];
+  for (const c of campaigns) {
+    if (c.status !== 'active') continue;
+    for (const s of (c.skus || [])) if (s) set.add(String(s).trim().toLowerCase());
+  }
+  return set;
+}
+
 function whBuildVelocityMap(orderItems, c) {
   const orderSkuQty = {};
   for (const item of orderItems) {
@@ -446,6 +486,7 @@ function whBuildVelocityMap(orderItems, c) {
 
 // ------ BUILD ROWS ------------------------------------------------------------------------------------------------------------------------------------------------
 function whBuildRows(products, pickQtyBySku, velocityMap, liveCustomerAllocBySku, livePOAllocBySku, liveCustomerAllocNormalBySku, c) {
+  const preorderSkus = whActivePreorderSkus();
   return products.map(item => {
     const a = item.attributes || item;
     const name = a.name || 'Unknown', sku = a.sku || '', upc = a.barcode || '';
@@ -480,9 +521,12 @@ function whBuildRows(products, pickQtyBySku, velocityMap, liveCustomerAllocBySku
     let priority = 'ok';
     if (freePickQty === 0 && orderCount > 0) priority = 'urgent';
     else if (netSuggest > 0) priority = 'replenish';
+    // Active pre-order: stock goes out as a release wave, not from the pick bin.
+    const preorder = preorderSkus.has(sku.trim().toLowerCase());
+    if (preorder) { netSuggest = 0; priority = 'ok'; }
     return { name, sku, upc, onHand, allocated, customerAllocated, poAllocated,
       pickQty, freePickQty, bulkQty, bulkLocs, pickLocs: replenishBins, pickLocsFallback,
-      velocity, orderCount, suggest: netSuggest, priority };
+      velocity, orderCount, suggest: netSuggest, priority, preorder };
   }).filter(r => r.onHand > 0 && (r.bulkQty > 0 || r.priority === 'ok'));
 }
 
@@ -603,7 +647,8 @@ function whRenderTable() {
   if (!tbody) return;
   if (!page.length) { tbody.innerHTML = '<tr><td colspan="12" class="empty-cell">No items match the current filter.</td></tr>'; return; }
   tbody.innerHTML = page.map(r => {
-    const badge = r.priority === 'urgent' ? '<span class="pill pill-out">Urgent</span>'
+    const badge = r.preorder ? '<span class="pill pill-ok" title="In an active pre-order campaign, so not replenished">Pre-order</span>'
+      : r.priority === 'urgent' ? '<span class="pill pill-out">Urgent</span>'
       : r.priority === 'replenish' ? '<span class="pill pill-low">Repl.</span>'
       : '<span class="pill pill-ok">OK</span>';
     const suggest = r.suggest > 0
