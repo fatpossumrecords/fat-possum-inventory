@@ -34,6 +34,7 @@ const SETTINGS_DEFAULTS = {
   replen: {
     lookback:             30,
     daysSupply:           7,
+    triggerDays:          3,   // refill only when the pick bin holds less than this many days
     outlier:              20,
     maxUnits:             50,
     minUnits:             5,
@@ -139,6 +140,7 @@ function applyReplenDefaults(replen) {
   const fields = [
     ['wh-lookback',    replen.lookback],
     ['wh-days-supply', replen.daysSupply],
+    ['wh-trigger-days', replen.triggerDays ?? 3],
     ['wh-outlier',     replen.outlier],
     ['wh-max-units',   replen.maxUnits],
     ['wh-min-units',   replen.minUnits],
@@ -175,6 +177,7 @@ window.openSettings = function() {
   _settingsSetCheck('s-badge-runs',        s.alertBadges.productionRuns);
   _settingsSetVal('s-replen-lookback',     s.replen.lookback);
   _settingsSetVal('s-replen-supply',       s.replen.daysSupply);
+  _settingsSetVal('s-replen-trigger',      s.replen.triggerDays ?? 3);
   _settingsSetVal('s-replen-outlier',      s.replen.outlier);
   _settingsSetVal('s-replen-max',          s.replen.maxUnits);
   _settingsSetVal('s-replen-min',          s.replen.minUnits);
@@ -210,6 +213,8 @@ window.saveSettingsFromForm = function() {
   s.alertBadges.productionRuns = _settingsGetCheck('s-badge-runs');
   s.replen.lookback          = parseInt(_settingsGetVal('s-replen-lookback'))  || 30;
   s.replen.daysSupply        = parseInt(_settingsGetVal('s-replen-supply'))    || 7;
+  const trig                 = parseInt(_settingsGetVal('s-replen-trigger'));
+  s.replen.triggerDays       = Number.isFinite(trig) && trig >= 0 ? trig : 3;
   s.replen.outlier           = parseInt(_settingsGetVal('s-replen-outlier'))   || 20;
   s.replen.maxUnits          = parseInt(_settingsGetVal('s-replen-max'))       || 50;
   s.replen.minUnits          = parseInt(_settingsGetVal('s-replen-min'))       || 5;

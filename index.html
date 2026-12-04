@@ -698,6 +698,10 @@
             <input type="number" id="wh-days-supply" value="7" min="1" max="30" style="width:80px;" oninput="whSaveSettings()" />
           </div>
           <div style="display:flex;flex-direction:column;gap:4px;">
+            <label style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);" title="Only refill a pick bin once it holds less than this many days of sales. When it does, fill it to the Days Supply Target. 0 = refill any shortfall.">Replenish Below (days)</label>
+            <input type="number" id="wh-trigger-days" value="3" min="0" max="30" style="width:80px;" oninput="whSaveSettings()" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
             <label style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);">Outlier Threshold</label>
             <input type="number" id="wh-outlier" value="20" min="1" style="width:80px;" oninput="whSaveSettings()" />
           </div>
@@ -1109,6 +1113,10 @@
           <div>
             <label style="display:block;font-size:10px;font-weight:600;color:var(--text-muted);margin-bottom:4px;">Supply target (days)</label>
             <input type="number" id="s-replen-supply" min="1" max="30" style="width:100%;padding:6px 8px;border:1px solid var(--border2);border-radius:4px;font-size:13px;background:var(--surface);color:var(--text);" />
+          </div>
+          <div>
+            <label style="display:block;font-size:10px;font-weight:600;color:var(--text-muted);margin-bottom:4px;" title="Only refill a pick bin once it holds less than this many days of sales. 0 = refill any shortfall.">Replenish below (days)</label>
+            <input type="number" id="s-replen-trigger" min="0" max="30" style="width:100%;padding:6px 8px;border:1px solid var(--border2);border-radius:4px;font-size:13px;background:var(--surface);color:var(--text);" />
           </div>
           <div>
             <label style="display:block;font-size:10px;font-weight:600;color:var(--text-muted);margin-bottom:4px;">Outlier threshold</label>

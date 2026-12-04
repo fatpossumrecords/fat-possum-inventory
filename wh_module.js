@@ -55,7 +55,7 @@ window.toggleWHNav = function(e) {
 
 // ------ SETTINGS ---------------------------------------------------------------------------------------------------------------------------------------------------
 window.whSaveSettings = function() {
-  const ids = ['wh-lookback','wh-days-supply','wh-outlier','wh-max-units','wh-min-units'];
+  const ids = ['wh-lookback','wh-days-supply','wh-trigger-days','wh-outlier','wh-max-units','wh-min-units'];
   const obj = {};
   for (const id of ids) { const el = document.getElementById(id); if (el) obj[id] = el.value; }
   try { localStorage.setItem(WH_SETTINGS_KEY, JSON.stringify(obj)); } catch(e) {}
@@ -74,6 +74,8 @@ function whCfg() {
   return {
     lookback:   parseInt(document.getElementById('wh-lookback')?.value)    || 30,
     daysSupply: parseInt(document.getElementById('wh-days-supply')?.value) || 7,
+    // 0 is a real value here (refill any shortfall), so don't fall back on it
+    triggerDays: (() => { const v = parseInt(document.getElementById('wh-trigger-days')?.value); return Number.isFinite(v) && v >= 0 ? v : 3; })(),
     outlier:    parseInt(document.getElementById('wh-outlier')?.value)     || 20,
     maxUnits:   parseInt(document.getElementById('wh-max-units')?.value)   || 50,
     minUnits:   parseInt(document.getElementById('wh-min-units')?.value)   || 5,
@@ -463,7 +465,15 @@ function whBuildRows(products, pickQtyBySku, velocityMap, liveCustomerAllocBySku
     if (freePickQty === 0 && orderCount > 0) velocityTarget = Math.max(velocityTarget, c.minUnits);
     // Use normal (non-outlier) allocations for pick bin target to avoid bulk orders driving refills
     const postPickTarget = Math.min(velocityTarget + customerAllocatedNormal, c.maxUnits);
-    let netSuggest = Math.max(0, postPickTarget - pickQty);
+    // Min/max: only refill once the bin drops below the trigger level (a few
+    // days of sales plus open orders), then fill all the way to the target.
+    // Stops a stream of small top-ups for bins that are only slightly low.
+    // An empty bin with orders still always triggers.
+    const triggerLevel = c.triggerDays > 0
+      ? Math.min(Math.ceil(velocity * Math.min(c.triggerDays, c.daysSupply)) + customerAllocatedNormal, postPickTarget)
+      : postPickTarget;
+    const triggered = pickQty < triggerLevel || (freePickQty === 0 && orderCount > 0);
+    let netSuggest = triggered ? Math.max(0, postPickTarget - pickQty) : 0;
     if (netSuggest > 0 && netSuggest < c.minUnits) netSuggest = c.minUnits;
     const pickLocsFallback = pickLocs.length === 0 && emptyPickLocs.length > 0;
     const replenishBins    = pickLocs.length > 0 ? pickLocs : emptyPickLocs;
@@ -676,7 +686,7 @@ window.whExportCSV = function() {
     '"'+(r.bulkLocs||[]).map(l=>l.name+'('+l.qty+')').join(' | ')+'"',
     r.velocity.toFixed(3), r.orderCount, r.suggest, r.priority
   ].join(','));
-  const meta = '# FP WH Replenishment Report\n# Generated: '+new Date().toLocaleString()+'\n# Lookback: '+c.lookback+'d | Target: '+c.daysSupply+'d | Outlier: '+c.outlier+' | Cap: '+c.maxUnits+'\n\n';
+  const meta = '# FP WH Replenishment Report\n# Generated: '+new Date().toLocaleString()+'\n# Lookback: '+c.lookback+'d | Target: '+c.daysSupply+'d | Replenish below: '+c.triggerDays+'d | Outlier: '+c.outlier+' | Cap: '+c.maxUnits+'\n\n';
   const blob = new Blob([meta+header.join(',')+'\n'+rows.join('\n')],{type:'text/csv'});
   const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='fp-wh-replenishment-'+new Date().toISOString().slice(0,10)+'.csv'; a.click(); URL.revokeObjectURL(a.href);
 };
