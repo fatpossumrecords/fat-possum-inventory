@@ -1212,14 +1212,22 @@ function saveGistDebounced() {
   _gistSaveTimer = setTimeout(() => saveGistData(), 2000);
 }
 
-async function packiyoFetch(endpoint, params = {}, retries = 3) {
+// Wait before retrying a 429. Doubles each time (2s, 4s, 8s, 16s, then 30s),
+// plus up to a second at random so parallel requests don't all retry at once.
+// About 90s in total before giving up, which outlasts Packiyo's per-minute
+// limit when a big run (or a scheduled job) has used it up.
+function packiyoBackoff(attempt) {
+  return Math.min(2000 * Math.pow(2, attempt), 30000) + Math.floor(Math.random() * 1000);
+}
+
+async function packiyoFetch(endpoint, params = {}, retries = 7) {
   const qs = Object.entries(params).map(([k,v]) => `${k}=${encodeURIComponent(v)}`).join('&');
   const url = CONFIG.WORKER_BASE + '/packiyo' + endpoint + (qs ? '?' + qs : '');
   for (let attempt = 0; attempt < retries; attempt++) {
     const res = await fetch(url, { headers: Object.assign({ 'Accept': '*/*' }, authHeader()) });
     if (res.status === 429) {
-      // Rate limited — wait and retry
-      const wait = (attempt + 1) * 2000;
+      if (attempt === retries - 1) break;
+      const wait = packiyoBackoff(attempt);
       console.warn(`Packiyo rate limited, retrying in ${wait}ms…`);
       await sleep(wait);
       continue;

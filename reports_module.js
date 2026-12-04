@@ -24,7 +24,7 @@ function rptEsc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&l
 function rptFmt(n) { return '$' + parseFloat(n||0).toFixed(2); }
 
 async function rptPackiyoFetch(path, retries) {
-  retries = retries || 3;
+  retries = retries || 7;
   const base = CONFIG.WORKER_BASE + '/packiyo';
   for (let attempt = 0; attempt < retries; attempt++) {
     const res = await fetch(base + path, {
@@ -34,7 +34,8 @@ async function rptPackiyoFetch(path, retries) {
       }, authHeader())
     });
     if (res.status === 429) {
-      const wait = (attempt + 1) * 2000;
+      if (attempt === retries - 1) break;
+      const wait = packiyoBackoff(attempt);  // defined in app.js
       console.warn(`Report Packiyo fetch rate limited, retrying in ${wait}ms…`);
       await sleep(wait);
       continue;
