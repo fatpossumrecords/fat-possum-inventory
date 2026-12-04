@@ -311,8 +311,11 @@ window.runReplenishment = async function() {
     const locationPickable = {}, locationSellable = {};
     for (const loc of locResult.allData) {
       const typeId = loc.relationships?.location_type?.data?.id;
+      // Receiving, and any location with no type set, holds stock that can be
+      // pulled to a pick bin, so count it as backstock.
+      const isReceiving = !typeId || /receiving/i.test(loc.attributes?.name || '');
       locationPickable[loc.id] = typeId ? (typePickable[typeId] ?? false) : false;
-      locationSellable[loc.id] = typeId ? (typeSellable[typeId] ?? false) : false;
+      locationSellable[loc.id] = isReceiving ? !locationPickable[loc.id] : (typeSellable[typeId] ?? false);
     }
 
     // Tag order items with their order id
