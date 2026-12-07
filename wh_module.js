@@ -509,6 +509,12 @@ function whBuildRows(products, pickQtyBySku, velocityMap, liveCustomerAllocBySku
     if (freePickQty === 0 && orderCount > 0) velocityTarget = Math.max(velocityTarget, c.minUnits);
     // Use normal (non-outlier) allocations for pick bin target to avoid bulk orders driving refills
     const postPickTarget = Math.min(velocityTarget + customerAllocatedNormal, c.maxUnits);
+    // Large (outlier) orders don't raise the target, but Packiyo still picks
+    // them from the pick bin where it can, so compare against what the bin
+    // will hold once they've taken their share. Without this a big B2B order
+    // could empty the bin (flagged Urgent) while the move came out as 0.
+    const outlierAllocated = Math.max(0, customerAllocated - customerAllocatedNormal);
+    const pickAfterOutliers = Math.max(0, pickQty - outlierAllocated);
     // Min/max: only refill once the bin drops below the trigger level (a few
     // days of sales plus open orders), then fill all the way to the target.
     // Stops a stream of small top-ups for bins that are only slightly low.
@@ -516,8 +522,8 @@ function whBuildRows(products, pickQtyBySku, velocityMap, liveCustomerAllocBySku
     const triggerLevel = c.triggerDays > 0
       ? Math.min(Math.ceil(velocity * Math.min(c.triggerDays, c.daysSupply)) + customerAllocatedNormal, postPickTarget)
       : postPickTarget;
-    const triggered = pickQty < triggerLevel || (freePickQty === 0 && orderCount > 0);
-    let netSuggest = triggered ? Math.max(0, postPickTarget - pickQty) : 0;
+    const triggered = pickAfterOutliers < triggerLevel || (freePickQty === 0 && orderCount > 0);
+    let netSuggest = triggered ? Math.max(0, postPickTarget - pickAfterOutliers) : 0;
     if (netSuggest > 0 && netSuggest < c.minUnits) netSuggest = c.minUnits;
     const pickLocsFallback = pickLocs.length === 0 && emptyPickLocs.length > 0;
     const replenishBins    = pickLocs.length > 0 ? pickLocs : emptyPickLocs;
