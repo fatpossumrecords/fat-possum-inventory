@@ -1,6 +1,6 @@
 /* ============================================================
    FAT POSSUM — Warehouse TV dashboard summary
-   GET /dashboard/summary?key=<DASHBOARD_KEY>
+   GET /dashboard/summary?key=<2f73407ae67159b2455725468f31f009bbe8c9b89bb83960>
 
    The TV can't sign in with Google, so this route is gated by a
    shared key (the DASHBOARD_KEY Worker secret) instead, and returns
