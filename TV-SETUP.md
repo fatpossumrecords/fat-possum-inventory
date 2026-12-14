@@ -73,16 +73,21 @@ To get out of Chrome kiosk mode: `Alt+F4` (Windows) or `Cmd+Q` (Mac).
 | Tile | Counts |
 |---|---|
 | To Ship | Open orders not on any hold (fraud, address, payment, operator, or a hold-until date) |
+| UPS | To-ship orders on any UPS method, split into D2C and B2B underneath |
+| International | To-ship orders tagged `international` |
+| In Totes | To-ship orders already sitting in a tote |
 | Shipped Today | Orders fulfilled since midnight Central |
 | On Hold | Open orders on a hold — mostly pre-orders waiting for release |
-| Unpickable | To-ship orders Packiyo says aren't ready to pick (backordered, stock not in a pick bin, allocation hold) |
-| In Totes | To-ship orders already sitting in a tote |
-| UPS | To-ship orders on any UPS method |
-| International | To-ship orders tagged `international` |
+
+**Can't-be-picked banner (red):** shows when any to-ship order isn't ready to
+pick in Packiyo (backordered, stock not in a pick bin, allocation hold), with
+the SKUs on the most of those orders.
 
 **D2C / B2B donuts:** shipped today vs. still to ship. An order is B2B when it
-carries the `B2B` tag; everything else is D2C. The countdown and "per hour"
-pace are against the deadline in Central time.
+carries the `B2B` tag; everything else is D2C. The countdown is to the deadline in
+Central time. "Next goal" breaks what's left into the coming half hour: the
+orders left × (minutes to the next :00 or :30 ÷ minutes to the deadline),
+i.e. the share you'd need to ship by then at an even pace.
 
 **Bulk ship banner:** shows when at least 5 pickable orders (not in a tote yet)
 have exactly the same contents — the kind of batch Packiyo's Bulk Ship can do.

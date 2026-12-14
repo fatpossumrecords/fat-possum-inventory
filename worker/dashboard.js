@@ -1,6 +1,6 @@
 /* ============================================================
    FAT POSSUM — Warehouse TV dashboard summary
-   GET /dashboard/summary?key=<2f73407ae67159b2455725468f31f009bbe8c9b89bb83960>
+   GET /dashboard/summary?key=<DASHBOARD_KEY>
 
    The TV can't sign in with Google, so this route is gated by a
    shared key (the DASHBOARD_KEY Worker secret) instead, and returns
@@ -92,11 +92,19 @@ async function buildSummary(env) {
   for (const inc of open.included) if (inc.type === 'order-items') itemsById[inc.id] = inc.attributes || {};
 
   const c = {
-    toShip: 0, onHold: 0, unpickable: 0, inTotes: 0, ups: 0, international: 0,
+    toShip: 0, onHold: 0, unpickable: 0, inTotes: 0, international: 0,
+    ups: { d2c: 0, b2b: 0 },
     d2c: { toShip: 0, shipped: 0 },
     b2b: { toShip: 0, shipped: 0 },
   };
-  const bulkGroups = {}; // contents key -> { count, label }
+  const bulkGroups = {};      // contents key -> { count, label }
+  const unpickableSkus = {};  // sku -> number of unpickable orders it's on
+
+  const linesOf = o => ((o.relationships && o.relationships.order_items && o.relationships.order_items.data) || [])
+    .map(r => itemsById[r.id]).filter(Boolean)
+    .map(it => ({ sku: it.sku || it.product_sku || '', qty: parseInt(it.quantity || 0) }))
+    .filter(l => l.sku && l.qty > 0)
+    .sort((x, y) => x.sku.localeCompare(y.sku));
 
   for (const o of open.data) {
     const a = o.attributes || {};
@@ -107,18 +115,17 @@ async function buildSummary(env) {
 
     c.toShip++;
     c[seg].toShip++;
-    if (!truthy(a.ready_to_pick)) c.unpickable++;
+    if (!truthy(a.ready_to_pick)) {
+      c.unpickable++;
+      for (const sku of new Set(linesOf(o).map(l => l.sku))) unpickableSkus[sku] = (unpickableSkus[sku] || 0) + 1;
+    }
     if (toteOf(o)) c.inTotes++;
-    if (isUPS(o)) c.ups++;
+    if (isUPS(o)) c.ups[seg]++;
     if (isInternational(a)) c.international++;
 
     // Bulk ship candidates: pickable orders whose contents are identical.
     if (truthy(a.ready_to_pick) && !toteOf(o)) {
-      const lines = ((o.relationships && o.relationships.order_items && o.relationships.order_items.data) || [])
-        .map(r => itemsById[r.id]).filter(Boolean)
-        .map(it => ({ sku: it.sku || it.product_sku || '', qty: parseInt(it.quantity || 0) }))
-        .filter(l => l.sku && l.qty > 0)
-        .sort((x, y) => x.sku.localeCompare(y.sku));
+      const lines = linesOf(o);
       if (lines.length) {
         const key = (isUPS(o) ? 'ups|' : 'std|') + lines.map(l => l.sku + 'x' + l.qty).join(',');
         const g = bulkGroups[key] || (bulkGroups[key] = {
@@ -148,8 +155,13 @@ async function buildSummary(env) {
     shippedToday: c.d2c.shipped + c.b2b.shipped,
     onHold: c.onHold,
     unpickable: c.unpickable,
+    unpickableSkus: Object.entries(unpickableSkus)
+      .sort((x, y) => y[1] - x[1]).slice(0, 5)
+      .map(([sku, orders]) => ({ sku, orders })),
     inTotes: c.inTotes,
-    ups: c.ups,
+    ups: c.ups.d2c + c.ups.b2b,
+    upsD2C: c.ups.d2c,
+    upsB2B: c.ups.b2b,
     international: c.international,
     d2c: c.d2c,
     b2b: c.b2b,

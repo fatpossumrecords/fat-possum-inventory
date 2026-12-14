@@ -53,14 +53,15 @@
     display: none;
     align-items: center; gap: 1.5vw;
     background: var(--yellow); color: #1a1400;
-    border-radius: 1.2vw; padding: 1.4vh 2vw;
+    border-radius: 1.2vw; padding: 1vh 2vw;
     font-weight: 800;
     animation: pulse 2s ease-in-out infinite;
   }
   .bulk.show { display: flex; }
-  .bulk .icon { font-size: 3.2vw; line-height: 1; }
-  .bulk .head { font-size: 2.4vw; text-transform: uppercase; letter-spacing: .03em; }
+  .bulk .icon { font-size: 2.6vw; line-height: 1; }
+  .bulk .head { font-size: 2.1vw; text-transform: uppercase; letter-spacing: .03em; }
   .bulk .detail { font-size: 1.4vw; font-weight: 700; opacity: .85; }
+  .bulk.alert { background: var(--red); color: #fff; animation: none; }
   @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,210,63,.7); } 50% { box-shadow: 0 0 0 1.2vw rgba(255,210,63,0); } }
 
   /* ── goal panels ── */
@@ -68,26 +69,30 @@
   .goal {
     background: var(--panel); border-radius: 1.4vw; padding: 2vh 2vw;
     display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2vw;
-    border: .35vw solid transparent; min-height: 0;
+    border: .35vw solid transparent; min-height: 0; overflow: hidden;
+    grid-template-rows: minmax(0, 1fr);
   }
   .goal.done   { border-color: var(--green); }
   .goal.late   { border-color: var(--red); }
-  .donut { width: 21vw; height: 21vw; max-height: 42vh; max-width: 42vh; position: relative; }
+  .donut { height: 100%; max-height: 21vw; aspect-ratio: 1; position: relative; }
   .donut svg { width: 100%; height: 100%; transform: rotate(-90deg); }
   .donut .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .donut .pct { font-size: 5.2vw; font-weight: 900; line-height: 1; }
   .donut .pct-label { font-size: 1vw; color: var(--ink-2); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; margin-top: .4vh; }
-  .goal-body { display: flex; flex-direction: column; gap: 1.2vh; min-width: 0; }
+  .goal-body { display: flex; flex-direction: column; justify-content: safe center; gap: 1.2vh; min-width: 0; max-height: 100%; overflow: hidden; }
   .goal-title { font-size: 3.2vw; font-weight: 900; line-height: 1; }
   .goal-title span { color: var(--ink-2); font-weight: 700; font-size: 1.8vw; }
   .goal-nums { display: flex; gap: 2.4vw; }
   .goal-nums div { font-size: 1.1vw; color: var(--ink-2); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
-  .goal-nums b { display: block; font-size: 4.6vw; color: var(--ink); line-height: 1.05; letter-spacing: 0; }
+  .goal-nums b { display: block; font-size: 4.2vw; color: var(--ink); line-height: 1.05; letter-spacing: 0; }
   .countdown { font-size: 2.4vw; font-weight: 800; }
-  .motivator { font-size: 1.8vw; font-weight: 700; line-height: 1.25; }
+  .motivator { font-size: 1.7vw; font-weight: 800; line-height: 1.2; }
+  body.tight .cheer { display: none; }
+  body.tight .goal-body { gap: .6vh; }
+  .cheer { font-size: 1.4vw; font-weight: 600; color: var(--ink-2); line-height: 1.25; }
 
   /* ── stat tiles ── */
-  .tiles { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1vw; }
+  .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1vw; }
   .tile {
     background: var(--panel); border-radius: 1.2vw; padding: 1.6vh 1vw 1.8vh;
     border-top: .5vw solid var(--c);
@@ -96,6 +101,8 @@
   .tile .n { font-size: 5.2vw; font-weight: 900; line-height: 1.05; color: var(--c); }
   .tile .l { font-size: 1.15vw; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--ink); }
   .tile.zero .n { color: var(--track); }
+  .tile .sub { font-size: 1.25vw; font-weight: 800; color: var(--ink-2); margin-top: .5vh; }
+  .tile .sub b { color: var(--ink); }
 
   footer { display: flex; justify-content: space-between; font-size: .9vw; color: var(--ink-2); font-weight: 600; }
   footer .bad { color: var(--red); font-weight: 800; }
@@ -112,6 +119,14 @@
     <div>
       <div class="head" id="bulk-head">Bulk ship ready</div>
       <div class="detail" id="bulk-detail"></div>
+    </div>
+  </div>
+
+  <div class="bulk alert" id="unpick">
+    <div class="icon">⚠️</div>
+    <div>
+      <div class="head" id="unpick-head"></div>
+      <div class="detail" id="unpick-detail"></div>
     </div>
   </div>
 
@@ -209,12 +224,18 @@
       countdown = '⏰ Past ' + fmtHM(due) + ' goal';
       msg = left + ' still to go — finish strong!';
     } else {
-      const perHour = Math.ceil(left / (minsLeft / 60));
+      // Next checkpoint: the coming :00 or :30, or the deadline if that's sooner.
+      // The share of the remaining orders due by then, at an even pace to the deadline.
+      const checkpoint = Math.min(due, Math.floor(now / 30) * 30 + 30);
+      const byCheckpoint = Math.max(1, Math.ceil(left * (checkpoint - now) / minsLeft));
       state = 'go';
       color = minsLeft < 60 ? 'var(--orange)' : pct >= .5 ? 'var(--green)' : 'var(--blue)';
       countdown = '⏱ ' + fmtLeft(minsLeft) + ' left';
       const cheer = CHEERS[Math.floor(Date.now() / 120000) % CHEERS.length];
-      msg = 'Need about <b style="color:' + color + '">' + perHour + ' per hour</b> to make it. ' + cheer;
+      msg = checkpoint >= due
+        ? 'Last stretch: <b style="color:' + color + '">' + left + ' to go</b>'
+        : 'Next goal: <b style="color:' + color + '">' + byCheckpoint + ' more by ' + fmtHM(checkpoint).replace(/ [AP]M$/, '') + '</b>';
+      msg += '<div class="cheer">' + cheer + '</div>';
     }
 
     el.className = 'goal ' + state;
@@ -231,18 +252,19 @@
   }
 
   function renderTiles(d) {
+    const upsSplit = 'D2C <b>' + (d.upsD2C || 0) + '</b> &nbsp;·&nbsp; B2B <b>' + (d.upsB2B || 0) + '</b>';
     const tiles = [
       ['To Ship',       d.toShip,        'var(--blue)'],
+      ['UPS',           d.ups,           'var(--orange)', upsSplit],
+      ['International', d.international, 'var(--teal)'],
+      ['In Totes',      d.inTotes,       'var(--purple)'],
       ['Shipped Today', d.shippedToday,  'var(--green)'],
       ['On Hold',       d.onHold,        'var(--yellow)'],
-      ['Unpickable',    d.unpickable,    'var(--red)'],
-      ['In Totes',      d.inTotes,       'var(--purple)'],
-      ['UPS',           d.ups,           'var(--orange)'],
-      ['International', d.international, 'var(--teal)'],
     ];
     document.getElementById('tiles').innerHTML = tiles.map(t =>
       '<div class="tile' + (t[1] ? '' : ' zero') + '" style="--c:' + t[2] + '">'
-      + '<div class="n">' + (t[1] == null ? '–' : t[1]) + '</div><div class="l">' + t[0] + '</div></div>').join('');
+      + '<div class="n">' + (t[1] == null ? '–' : t[1]) + '</div><div class="l">' + t[0] + '</div>'
+      + (t[3] ? '<div class="sub">' + t[3] + '</div>' : '') + '</div>').join('');
   }
 
   function renderBulk(d) {
@@ -253,6 +275,19 @@
     document.getElementById('bulk-head').textContent = 'Bulk ship ready — ' + n + ' orders';
     document.getElementById('bulk-detail').textContent = groups.slice(0, 3)
       .map(g => g.count + ' × ' + g.label).join('   •   ');
+    el.classList.add('show');
+  }
+
+  function renderUnpickable(d) {
+    const el = document.getElementById('unpick');
+    const n = d.unpickable || 0;
+    if (!n) { el.classList.remove('show'); return; }
+    document.getElementById('unpick-head').textContent =
+      n + (n === 1 ? ' order can’t be picked' : ' orders can’t be picked');
+    const skus = d.unpickableSkus || [];
+    document.getElementById('unpick-detail').textContent = skus.length
+      ? 'Check stock for: ' + skus.slice(0, 4).map(x => x.sku + (x.orders > 1 ? ' (' + x.orders + ')' : '')).join('   •   ')
+      : 'Check stock in the pick bins';
     el.classList.add('show');
   }
 
@@ -276,6 +311,8 @@
       renderGoal('b2b', data.b2b || {}, GOALS.b2b);
       renderTiles(data);
       renderBulk(data);
+      renderUnpickable(data);
+      document.body.classList.toggle('tight', document.querySelectorAll('.bulk.show').length >= 2);
     }
     renderFooter();
   }
@@ -283,7 +320,8 @@
   // ── data ──
   function demoData() {
     return {
-      toShip: 84, shippedToday: 61, onHold: 53, unpickable: 4, inTotes: 7, ups: 3, international: 6,
+      toShip: 84, shippedToday: 61, onHold: 53, unpickable: 4, inTotes: 7, ups: 3, upsD2C: 1, upsB2B: 2, international: 6,
+      unpickableSkus: [{ sku: 'FP1697-2', orders: 2 }, { sku: 'FP1027-9', orders: 1 }, { sku: 'LUM030LP7', orders: 1 }],
       d2c: { toShip: 79, shipped: 58 }, b2b: { toShip: 5, shipped: 3 },
       bulk: [{ count: 14, label: 'FP1697-1' }, { count: 6, label: 'FP1027-9' }],
     };
