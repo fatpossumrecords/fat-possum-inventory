@@ -1,0 +1,88 @@
+# Warehouse TV — setup
+
+The screen is `tv.html`. It needs no Google sign-in: the TV holds a dashboard
+key instead, and the page refreshes its numbers every minute and reloads itself
+at 4 AM, so nobody on the floor has to touch it.
+
+**The URL to open (once):**
+
+```
+https://fatpossumrecords.github.io/fat-possum-inventory/tv.html?key=<DASHBOARD_KEY>
+```
+
+After the first visit the key is remembered, but use the full URL in the
+start-up settings below anyway.
+
+Options you can add to the URL: `&d2c=12:00&b2b=15:00` (deadlines, 24-hour),
+`&bulk=5` (how many identical orders before the bulk-ship banner shows).
+`tv.html?demo=1` shows made-up numbers.
+
+---
+
+## Pick one way to run it
+
+### A. Fire TV Stick / Google TV dongle (simplest, ~$40)
+1. Plug it into the TV. In the TV's own settings, turn on **HDMI-CEC** so the
+   stick wakes the TV, and set the TV's power-on input to that HDMI port.
+2. Install **Fully Kiosk Browser** (free; Plus license ~$9 unlocks the extras).
+3. In Fully: *Start URL* = the URL above, *Launch on Boot* = on,
+   *Keep Screen On* = on, *Reload on network reconnect* = on.
+4. Power cut → stick boots → Fully opens the dashboard. Nothing to log into.
+
+### B. A Windows PC
+1. **Auto sign-in:** run `netplwiz`, untick *Users must enter a user name and
+   password*, enter the account's password once. (Use a local account just for
+   the TV, not someone's personal login.)
+2. **Never sleep:** Settings → System → Power → Screen and sleep → *Never*.
+3. **Start the dashboard on login:** press `Win+R`, type `shell:startup`,
+   and in that folder create a shortcut with this target:
+   ```
+   "C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk --noerrdialogs --disable-session-crashed-bubble --app="https://fatpossumrecords.github.io/fat-possum-inventory/tv.html?key=<DASHBOARD_KEY>"
+   ```
+4. In the BIOS, set *Restore on AC power loss* = **Power On**, so it boots by
+   itself after an outage.
+
+### C. A Mac (e.g. an old Mac mini)
+1. System Settings → Users & Groups → **Automatically log in as** the TV user.
+2. System Settings → Lock Screen / Energy → never sleep, display never off;
+   turn on **Start up automatically after a power failure**.
+3. Login item: save this as `~/Library/LaunchAgents/com.fatpossum.tv.plist`
+   and log out/in once:
+   ```xml
+   <?xml version="1.0" encoding="UTF-8"?>
+   <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+   <plist version="1.0"><dict>
+     <key>Label</key><string>com.fatpossum.tv</string>
+     <key>ProgramArguments</key><array>
+       <string>/Applications/Google Chrome.app/Contents/MacOS/Google Chrome</string>
+       <string>--kiosk</string>
+       <string>--noerrdialogs</string>
+       <string>--disable-session-crashed-bubble</string>
+       <string>--app=https://fatpossumrecords.github.io/fat-possum-inventory/tv.html?key=DASHBOARD_KEY</string>
+     </array>
+     <key>RunAtLoad</key><true/>
+   </dict></plist>
+   ```
+
+To get out of Chrome kiosk mode: `Alt+F4` (Windows) or `Cmd+Q` (Mac).
+
+---
+
+## What the numbers mean
+
+| Tile | Counts |
+|---|---|
+| To Ship | Open orders not on any hold (fraud, address, payment, operator, or a hold-until date) |
+| Shipped Today | Orders fulfilled since midnight Central |
+| On Hold | Open orders on a hold — mostly pre-orders waiting for release |
+| Unpickable | To-ship orders Packiyo says aren't ready to pick (backordered, stock not in a pick bin, allocation hold) |
+| In Totes | To-ship orders already sitting in a tote |
+| UPS | To-ship orders on any UPS method |
+| International | To-ship orders tagged `international` |
+
+**D2C / B2B donuts:** shipped today vs. still to ship. An order is B2B when it
+carries the `B2B` tag; everything else is D2C. The countdown and "per hour"
+pace are against the deadline in Central time.
+
+**Bulk ship banner:** shows when at least 5 pickable orders (not in a tote yet)
+have exactly the same contents — the kind of batch Packiyo's Bulk Ship can do.

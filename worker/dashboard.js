@@ -1,0 +1,219 @@
+/* ============================================================
+   FAT POSSUM — Warehouse TV dashboard summary
+   GET /dashboard/summary?key=<DASHBOARD_KEY>
+
+   The TV can't sign in with Google, so this route is gated by a
+   shared key (the DASHBOARD_KEY Worker secret) instead, and returns
+   only aggregate counts — no customer names, addresses or order numbers.
+
+   One Packiyo pass every CACHE_MS at most, however many screens poll.
+   ============================================================ */
+
+const PACKIYO_BASE = 'https://fatpossum.app.packiyo.com/api/v1';
+const TZ           = 'America/Chicago';
+const CACHE_MS     = 60 * 1000;
+const PAGE_SIZE    = 100;
+
+// Every UPS shipping method in Packiyo (UPS Domestic, UPS International and
+// UPS WWE carriers). The order's own shipping_method_name is short ("Ground"),
+// so the method id is the reliable test; the name check is a fallback for
+// methods added later.
+const UPS_METHOD_IDS = new Set([
+  '242','244','248','249','250','251','252','253',
+  '281','282','283','284','285','290','291',
+  '302','303','305',
+  '377','378','379','380','381','382','383','384','385','386','387','388',
+  '415','416','417','418','419','420','421','422','423','424','425','426',
+  '427','428','429','430','431','432','433','434','435','436','437','438',
+]);
+
+let _cache = null; // { at, body }
+
+export async function handleDashboard(request, url, env, corsHeaders) {
+  const json = (obj, status = 200) => new Response(JSON.stringify(obj), {
+    status,
+    headers: { ...corsHeaders(), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  });
+
+  if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
+  if (!env.DASHBOARD_KEY) return json({ error: 'Dashboard is not set up (no DASHBOARD_KEY secret)' }, 503);
+  if (url.searchParams.get('key') !== env.DASHBOARD_KEY) return json({ error: 'Bad dashboard key' }, 401);
+
+  if (_cache && Date.now() - _cache.at < CACHE_MS) return json(_cache.body);
+
+  try {
+    const body = await buildSummary(env);
+    _cache = { at: Date.now(), body };
+    return json(body);
+  } catch (e) {
+    // Serve the last good numbers rather than a blank TV if Packiyo hiccups.
+    if (_cache) return json({ ..._cache.body, stale: true, error: e.message });
+    return json({ error: e.message }, 502);
+  }
+}
+
+// ── PACKIYO ─────────────────────────────────────────────────
+async function packiyoGet(path, env) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const res = await fetch(PACKIYO_BASE + path, {
+      headers: { Authorization: `Bearer ${env.PACKIYO_TOKEN}`, Accept: 'application/vnd.api+json' },
+    });
+    if (res.status === 429) { await sleep(1500 * (attempt + 1)); continue; }
+    if (!res.ok) throw new Error('Packiyo HTTP ' + res.status + ' on ' + path.split('?')[0]);
+    return res.json();
+  }
+  throw new Error('Packiyo rate limit');
+}
+
+async function fetchAll(endpoint, env) {
+  const sep = endpoint.includes('?') ? '&' : '?';
+  const page = n => packiyoGet(`${endpoint}${sep}page[number]=${n}&page[size]=${PAGE_SIZE}`, env);
+  const first = await page(1);
+  const meta = (first.meta && (first.meta.page || first.meta)) || {};
+  const last = parseInt(meta.lastPage || meta.last_page || meta.total_pages || 0) || 1;
+  const data = [...(first.data || [])], included = [...(first.included || [])];
+  for (let n = 2; n <= Math.min(last, 30); n++) {
+    const r = await page(n);
+    data.push(...(r.data || []));
+    included.push(...(r.included || []));
+  }
+  return { data, included };
+}
+
+// ── SUMMARY ─────────────────────────────────────────────────
+async function buildSummary(env) {
+  const dayStart = startOfTodayISO();
+  const [open, shipped] = await Promise.all([
+    fetchAll('/orders?include=order_items,shipping_method&filter[fulfilled]=false', env),
+    fetchAll('/orders?filter[fulfilled]=true&filter[fulfilled_at_min]=' + encodeURIComponent(dayStart), env),
+  ]);
+
+  const itemsById = {};
+  for (const inc of open.included) if (inc.type === 'order-items') itemsById[inc.id] = inc.attributes || {};
+
+  const c = {
+    toShip: 0, onHold: 0, unpickable: 0, inTotes: 0, ups: 0, international: 0,
+    d2c: { toShip: 0, shipped: 0 },
+    b2b: { toShip: 0, shipped: 0 },
+  };
+  const bulkGroups = {}; // contents key -> { count, label }
+
+  for (const o of open.data) {
+    const a = o.attributes || {};
+    if (!isOpen(a)) continue;
+    const seg = isB2B(a) ? 'b2b' : 'd2c';
+
+    if (isHeld(a)) { c.onHold++; continue; }
+
+    c.toShip++;
+    c[seg].toShip++;
+    if (!truthy(a.ready_to_pick)) c.unpickable++;
+    if (toteOf(o)) c.inTotes++;
+    if (isUPS(o)) c.ups++;
+    if (isInternational(a)) c.international++;
+
+    // Bulk ship candidates: pickable orders whose contents are identical.
+    if (truthy(a.ready_to_pick) && !toteOf(o)) {
+      const lines = ((o.relationships && o.relationships.order_items && o.relationships.order_items.data) || [])
+        .map(r => itemsById[r.id]).filter(Boolean)
+        .map(it => ({ sku: it.sku || it.product_sku || '', qty: parseInt(it.quantity || 0) }))
+        .filter(l => l.sku && l.qty > 0)
+        .sort((x, y) => x.sku.localeCompare(y.sku));
+      if (lines.length) {
+        const key = (isUPS(o) ? 'ups|' : 'std|') + lines.map(l => l.sku + 'x' + l.qty).join(',');
+        const g = bulkGroups[key] || (bulkGroups[key] = {
+          count: 0,
+          label: lines.map(l => (l.qty > 1 ? l.qty + '× ' : '') + l.sku).join(' + '),
+        });
+        g.count++;
+      }
+    }
+  }
+
+  for (const o of shipped.data) {
+    const a = o.attributes || {};
+    if (/cancel/i.test(a.status_text || '')) continue;
+    c[isB2B(a) ? 'b2b' : 'd2c'].shipped++;
+  }
+
+  const bulk = Object.values(bulkGroups)
+    .filter(g => g.count >= 2)
+    .sort((x, y) => y.count - x.count)
+    .slice(0, 5);
+
+  return {
+    updatedAt: new Date().toISOString(),
+    timezone: TZ,
+    toShip: c.toShip,
+    shippedToday: c.d2c.shipped + c.b2b.shipped,
+    onHold: c.onHold,
+    unpickable: c.unpickable,
+    inTotes: c.inTotes,
+    ups: c.ups,
+    international: c.international,
+    d2c: c.d2c,
+    b2b: c.b2b,
+    bulk,
+  };
+}
+
+// ── ORDER TESTS ─────────────────────────────────────────────
+function truthy(v) { return v === true || v === 1 || v === '1' || v === 'true'; }
+
+function tagsOf(a) {
+  return (Array.isArray(a.tags) ? a.tags : String(a.tags || '').split(','))
+    .map(t => String(t).trim().toLowerCase()).filter(Boolean);
+}
+
+function isOpen(a) {
+  if (a.cancelled_at || a.archived_at || a.fulfilled_at) return false;
+  if (/cancel|merged|fulfilled/i.test(a.status_text || '')) return false;
+  return true;
+}
+
+// Any hold, or held until a date that hasn't come (pre-orders).
+function isHeld(a) {
+  if (truthy(a.operator_hold) || truthy(a.payment_hold) || truthy(a.address_hold) || truthy(a.fraud_hold)) return true;
+  if (a.hold_until && new Date(a.hold_until) > new Date()) return true;
+  return false;
+}
+
+// B2B orders also carry a D2C tag (Co-Pilot adds it), so B2B wins.
+function isB2B(a) { return tagsOf(a).includes('b2b'); }
+
+function isInternational(a) {
+  if (tagsOf(a).includes('international')) return true;
+  return false;
+}
+
+function isUPS(o) {
+  const rel = o.relationships && o.relationships.shipping_method && o.relationships.shipping_method.data;
+  if (rel && UPS_METHOD_IDS.has(String(rel.id))) return true;
+  return /\bups\b/i.test((o.attributes && o.attributes.shipping_method_name) || '');
+}
+
+function toteOf(o) {
+  const a = o.attributes || {};
+  const t = a.tote || a.tote_name || a.tote_barcode;
+  if (t && typeof t === 'object') return t.name || t.barcode || 'yes';
+  if (t) return String(t);
+  const rel = o.relationships && (o.relationships.tote || o.relationships.totes);
+  const d = rel && rel.data;
+  if (Array.isArray(d) ? d.length : d) return 'yes';
+  return '';
+}
+
+// ── TIME ────────────────────────────────────────────────────
+// Midnight today in the warehouse's time zone, as a UTC ISO string.
+function startOfTodayISO() {
+  const now = new Date();
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now).map(p => [p.type, p.value]));
+  const asIfUTC = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+  const offsetMs = asIfUTC - Math.floor(now.getTime() / 1000) * 1000;
+  return new Date(Date.UTC(+parts.year, +parts.month - 1, +parts.day) - offsetMs).toISOString();
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
