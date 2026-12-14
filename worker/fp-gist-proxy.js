@@ -70,7 +70,7 @@ export default {
     }
 
     if (url.pathname === '/dashboard/summary') {
-      return handleDashboard(request, url, env, corsHeaders);
+      return handleDashboard(request, url, env, corsHeaders, readGistFile);
     }
 
     if (url.pathname === '/error-log') {

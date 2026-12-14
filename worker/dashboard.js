@@ -28,9 +28,13 @@ const UPS_METHOD_IDS = new Set([
   '427','428','429','430','431','432','433','434','435','436','437','438',
 ]);
 
+const PREORDERS_FILE = 'fp_preorders.json'; // Pre-Orders page campaigns, in the app's Gist
+const RELEASES_MAX   = 6;
+
 let _cache = null; // { at, body }
 
-export async function handleDashboard(request, url, env, corsHeaders) {
+// readGistFile(fileName, env) is the Worker's own Gist reader (fp-gist-proxy.js).
+export async function handleDashboard(request, url, env, corsHeaders, readGistFile) {
   const json = (obj, status = 200) => new Response(JSON.stringify(obj), {
     status,
     headers: { ...corsHeaders(), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -43,7 +47,7 @@ export async function handleDashboard(request, url, env, corsHeaders) {
   if (_cache && Date.now() - _cache.at < CACHE_MS) return json(_cache.body);
 
   try {
-    const body = await buildSummary(env);
+    const body = await buildSummary(env, readGistFile);
     _cache = { at: Date.now(), body };
     return json(body);
   } catch (e) {
@@ -82,11 +86,13 @@ async function fetchAll(endpoint, env) {
 }
 
 // ── SUMMARY ─────────────────────────────────────────────────
-async function buildSummary(env) {
+async function buildSummary(env, readGistFile) {
   const dayStart = startOfTodayISO();
-  const [open, shipped] = await Promise.all([
+  const [open, shipped, campaigns, lastPick] = await Promise.all([
     fetchAll('/orders?include=order_items,shipping_method&filter[fulfilled]=false', env),
     fetchAll('/orders?filter[fulfilled]=true&filter[fulfilled_at_min]=' + encodeURIComponent(dayStart), env),
+    loadActiveCampaigns(env, readGistFile),
+    loadLastPick(env),
   ]);
 
   const itemsById = {};
@@ -113,7 +119,11 @@ async function buildSummary(env) {
     if (!isOpen(a)) continue;
     const seg = isB2B(a) ? 'b2b' : 'd2c';
 
-    if (isHeld(a)) { c.onHold++; continue; }
+    if (isHeld(a)) {
+      c.onHold++;
+      countForCampaigns(campaigns, a, linesOf(o));
+      continue;
+    }
 
     // Same split as Packiyo's dashboard: "to be shipped" is ready to ship;
     // anything else not on hold is waiting on stock (backordered).
@@ -147,11 +157,20 @@ async function buildSummary(env) {
     }
   }
 
+  let lastShip = null;
   for (const o of shipped.data) {
     const a = o.attributes || {};
     if (/cancel/i.test(a.status_text || '')) continue;
     c[isB2B(a) ? 'b2b' : 'd2c'].shipped++;
+    if (a.fulfilled_at && (!lastShip || a.fulfilled_at > lastShip.at)) {
+      lastShip = { at: a.fulfilled_at, order: a.number || '' };
+    }
   }
+
+  const releases = campaigns
+    .sort((x, y) => x.releaseDate.localeCompare(y.releaseDate) || x.name.localeCompare(y.name))
+    .slice(0, RELEASES_MAX)
+    .map(cp => ({ name: cp.name, releaseDate: cp.releaseDate, orders: cp.orders, units: cp.units }));
 
   const bulk = Object.values(bulkGroups)
     .filter(g => g.count >= 2)
@@ -178,7 +197,65 @@ async function buildSummary(env) {
     d2c: c.d2c,
     b2b: c.b2b,
     bulk,
+    releases,
+    lastPick,   // { at, tote } or null
+    lastShip,   // { at, order } or null; today only
   };
+}
+
+// ── LAST ACTIVITY ───────────────────────────────────────────
+// Packiyo's API records when items were picked into totes and when orders
+// shipped, but not which user did it, so this reports time and tote only.
+async function loadLastPick(env) {
+  try {
+    const r = await packiyoGet('/totes?include=order_items&sort=-updated_at&page[size]=100', env);
+    const toteOf = {};
+    for (const t of r.data || []) {
+      for (const it of ((t.relationships && t.relationships.order_items && t.relationships.order_items.data) || [])) {
+        toteOf[it.id] = (t.attributes && t.attributes.name) || '';
+      }
+    }
+    let best = null;
+    for (const inc of r.included || []) {
+      const at = inc.attributes && inc.attributes.picked_at;
+      if (at && (!best || at > best.at)) best = { at, tote: toteOf[inc.id] || '' };
+    }
+    return best;
+  } catch (e) {
+    return null;   // never let this sink the whole summary
+  }
+}
+
+// ── PRE-ORDER RELEASES ──────────────────────────────────────
+// Active campaigns from the Pre-Orders page. A campaign's orders are the
+// held orders with one of its SKUs — the same match the Pre-Orders page
+// makes — counted live here rather than from the page's cached list.
+async function loadActiveCampaigns(env, readGistFile) {
+  if (!readGistFile) return [];
+  try {
+    const raw = await readGistFile(PREORDERS_FILE, env);
+    const data = raw ? JSON.parse(raw) : {};
+    return (data.preOrderCampaigns || [])
+      .filter(cp => cp && cp.status === 'active' && cp.releaseDate)
+      .map(cp => ({
+        name: String(cp.name || 'Pre-order').slice(0, 80),
+        releaseDate: String(cp.releaseDate).slice(0, 10),
+        skus: new Set((cp.skus || []).map(x => String(x).trim().toLowerCase()).filter(Boolean)),
+        orders: 0,
+        units: 0,
+      }));
+  } catch (e) {
+    return []; // a Gist hiccup shouldn't blank the rest of the TV
+  }
+}
+
+function countForCampaigns(campaigns, a, lines) {
+  if (!campaigns.length) return;
+  if (!(truthy(a.operator_hold) || a.hold_until)) return; // pre-orders are held one of these two ways
+  for (const cp of campaigns) {
+    const units = lines.filter(l => cp.skus.has(l.sku.toLowerCase())).reduce((n, l) => n + l.qty, 0);
+    if (units) { cp.orders++; cp.units += units; }
+  }
 }
 
 // ── ORDER TESTS ─────────────────────────────────────────────
