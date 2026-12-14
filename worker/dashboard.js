@@ -4,7 +4,8 @@
 
    The TV can't sign in with Google, so this route is gated by a
    shared key (the DASHBOARD_KEY Worker secret) instead, and returns
-   only aggregate counts — no customer names, addresses or order numbers.
+   counts, SKUs, and the order numbers of backordered orders (so the floor
+   can look them up) — no customer names or addresses.
 
    One Packiyo pass every CACHE_MS at most, however many screens poll.
    ============================================================ */
@@ -92,13 +93,14 @@ async function buildSummary(env) {
   for (const inc of open.included) if (inc.type === 'order-items') itemsById[inc.id] = inc.attributes || {};
 
   const c = {
-    toShip: 0, onHold: 0, unpickable: 0, inTotes: 0, international: 0,
+    toShip: 0, onHold: 0, unpickable: 0, inTotes: 0, international: 0, backordered: 0,
     ups: { d2c: 0, b2b: 0 },
     d2c: { toShip: 0, shipped: 0 },
     b2b: { toShip: 0, shipped: 0 },
   };
   const bulkGroups = {};      // contents key -> { count, label }
   const unpickableSkus = {};  // sku -> number of unpickable orders it's on
+  const backorders = [];      // { number, ordered_at } for not-held orders that aren't ready to ship
 
   const linesOf = o => ((o.relationships && o.relationships.order_items && o.relationships.order_items.data) || [])
     .map(r => itemsById[r.id]).filter(Boolean)
@@ -112,6 +114,14 @@ async function buildSummary(env) {
     const seg = isB2B(a) ? 'b2b' : 'd2c';
 
     if (isHeld(a)) { c.onHold++; continue; }
+
+    // Same split as Packiyo's dashboard: "to be shipped" is ready to ship;
+    // anything else not on hold is waiting on stock (backordered).
+    if (!truthy(a.ready_to_ship)) {
+      c.backordered++;
+      backorders.push({ number: String(a.number || o.id), at: a.ordered_at || '' });
+      continue;
+    }
 
     c.toShip++;
     c[seg].toShip++;
@@ -155,6 +165,8 @@ async function buildSummary(env) {
     shippedToday: c.d2c.shipped + c.b2b.shipped,
     onHold: c.onHold,
     unpickable: c.unpickable,
+    backordered: c.backordered,
+    backorderNumbers: backorders.sort((x, y) => x.at.localeCompare(y.at)).map(b => b.number).slice(0, 20),
     unpickableSkus: Object.entries(unpickableSkus)
       .sort((x, y) => y[1] - x[1]).slice(0, 5)
       .map(([sku, orders]) => ({ sku, orders })),
