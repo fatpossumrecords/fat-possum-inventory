@@ -117,6 +117,13 @@
   .rel .name { font-size: 1.45vw; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .rel .count { font-size: 1.15vw; font-weight: 700; color: var(--ink-2); }
   .rel .count b { color: var(--ink); }
+  /* Countdown: pulses green inside a week, yellow inside 3 days, red on release day. */
+  .rel.soon { background: color-mix(in srgb, var(--c) 14%, var(--panel)); animation: relpulse 2s ease-in-out infinite; }
+  .rel.soon .when span { color: var(--ink); }
+  @keyframes relpulse {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 75%, transparent); }
+    50%      { box-shadow: 0 0 0 .7vw color-mix(in srgb, var(--c) 0%, transparent); }
+  }
 
   /* ── stat tiles ── */
   .tiles { display: grid; grid-template-columns: repeat(6, 1fr) 1.5fr; gap: 1vw; }
@@ -137,6 +144,70 @@
 
   footer { display: flex; justify-content: space-between; font-size: .9vw; color: var(--ink-2); font-weight: 600; }
   footer .bad { color: var(--red); font-weight: 800; }
+
+  /* ── portrait (TV mounted on its side) ──────────────────────
+     Same pieces, restacked for a tall screen: goals stack, tiles go
+     three across, releases two across. Sizes are in vw, so they are
+     scaled up here to make up for the narrower width. */
+  @media (orientation: portrait) {
+    body { gap: 1.2vh; padding: 1.6vh 3vw; }
+
+    header, .right { gap: 3vw; }
+    .last { border-width: .5vw; border-radius: 2vw; padding: 1vh 2.6vw; max-width: none; flex: 0 1 auto; }
+    .last .what { font-size: 3.2vw; }
+    .last .ago { font-size: 2.5vw; }
+    .clock .time { font-size: 9vw; }
+    .clock .date { font-size: 2.6vw; }
+
+    .bulk { border-radius: 2vw; padding: 1.2vh 3.5vw; gap: 3vw; }
+    .bulk .icon { font-size: 5.5vw; }
+    .bulk .head { font-size: 4.2vw; }
+    .bulk .detail { font-size: 2.8vw; }
+    @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,210,63,.7); } 50% { box-shadow: 0 0 0 2vw rgba(255,210,63,0); } }
+
+    .goals { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 1.2vh; min-height: 31vh; }
+    .goal { border-radius: 2.6vw; padding: .7vh 4vw; gap: 5vw; border-width: .7vw; }
+    .donut { max-height: 40vw; }
+    .donut .pct { font-size: 9.5vw; }
+    .donut .pct-label { font-size: 2vw; }
+    .goal-body { gap: .5vh; }
+    .goal-title { font-size: 5.2vw; }
+    .goal-title span { font-size: 3.4vw; }
+    .goal-nums { gap: 5vw; }
+    .goal-nums div { font-size: 2.2vw; }
+    .goal-nums b { font-size: 6.4vw; line-height: 1; }
+    .countdown { font-size: 4.2vw; }
+    .motivator { font-size: 2.9vw; }
+    .cheer { display: none; }   /* the motivator line above it is enough here */
+
+    .releases { gap: .8vh; }
+    .releases .label { font-size: 2.2vw; }
+    .releases .row { flex-direction: column; gap: .6vh; }
+    .rel { border-radius: 1.6vw; padding: .45vh 2.2vw; gap: 3vw; border-left-width: 1vw; }
+    .rel .what { display: flex; align-items: baseline; gap: 2.5vw; width: 100%; }
+    .rel .name { flex: 1; min-width: 0; }
+    .rel .count { flex-shrink: 0; }
+    .rel .when { min-width: 11vw; }
+    .rel .when { display: flex; align-items: baseline; gap: 1.5vw; min-width: 24vw; text-align: left; }
+    .rel .when b { display: inline; font-size: 3.2vw; }
+    .rel .when span { font-size: 2.1vw; }
+    .rel .name { font-size: 2.9vw; }
+    .rel .count { font-size: 2.4vw; }
+
+    .tiles { grid-template-columns: repeat(3, 1fr); gap: 1.6vw; }
+    .tile { border-radius: 2.2vw; padding: .5vh 2vw .7vh; border-top-width: 1vw; }
+    .tile:last-child { grid-column: 1 / -1; display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 0 3vw; text-align: left; }
+    .tile:last-child .orders { justify-content: flex-start; margin-top: 0; }
+    .tile .n { font-size: 6.6vw; line-height: 1; }
+    .tile .l { font-size: 2.5vw; }
+    .tile .sub { font-size: 2.6vw; }
+    .tile .orders { font-size: 2.6vw; gap: .2vh 3vw; }
+
+    footer { font-size: 2vw; }
+
+    /* Both alert banners up (the release list steps aside then, as in landscape). */
+    body.ptight .bulk { padding: .8vh 3.5vw; }
+  }
 </style>
 </head>
 <body>
@@ -182,6 +253,7 @@
   const WORKER = 'https://fp-gist-proxy.fatpossum.workers.dev';
   const TZ = 'America/Chicago';
   const REFRESH_MS = 60 * 1000;
+  const PORTRAIT = matchMedia('(orientation: portrait)');   // TV mounted vertically
 
   const params = new URLSearchParams(location.search);
   const demo = params.has('demo');
@@ -290,7 +362,7 @@
 
   // Oldest backorders first; as many as fit, then "+N more".
   function backorderList(d) {
-    const nums = d.backorderNumbers || [], total = d.backordered || 0, show = 4;
+    const nums = d.backorderNumbers || [], total = d.backordered || 0, show = PORTRAIT.matches ? 10 : 4;
     if (!nums.length) return '';
     const more = total - Math.min(show, nums.length);
     return '<div class="orders">' + nums.slice(0, show).map(n => '<span>' + esc(n) + '</span>').join('')
@@ -354,13 +426,16 @@
       const days = daysUntil(r.releaseDate);
       const date = new Date(r.releaseDate + 'T12:00:00Z');
       const short = date.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'numeric', day: 'numeric' });
-      // One color for every card, so the schedule doesn't compete with the alerts.
+      // Gray until the last week, then a pulsing countdown color.
       let big, small;
       if (days < 0)        { big = 'OVERDUE';  small = short; }
       else if (days === 0) { big = 'TODAY';    small = short; }
       else if (days === 1) { big = 'TMRW';     small = short; }
       else                 { big = short.split(',')[0].toUpperCase(); small = short.split(', ')[1] + ' · ' + days + 'd'; }
-      return '<div class="rel" style="--c:var(--ink-2)">'
+      const color = days <= 0 ? 'var(--red)'      // release day (or past it and still active)
+                  : days <= 3 ? 'var(--yellow)'
+                  : days <= 7 ? 'var(--green)' : null;
+      return '<div class="rel' + (color ? ' soon' : '') + '" style="--c:' + (color || 'var(--ink-2)') + '">'
         + '<div class="when"><b>' + big + '</b><span>' + esc(small) + '</span></div>'
         + '<div class="what"><div class="name">' + esc(r.name) + '</div>'
         + '<div class="count"><b>' + (r.orders || 0) + '</b> orders · <b>' + (r.units || 0) + '</b> units</div></div>'
@@ -415,7 +490,8 @@
       renderUnpickable(data);
       renderReleases(data);
       renderLast(data);
-      document.body.classList.toggle('tight',
+      document.body.classList.toggle('ptight', PORTRAIT.matches && document.querySelectorAll('.bulk.show').length >= 2);
+      document.body.classList.toggle('tight', !PORTRAIT.matches &&
         document.querySelectorAll('.bulk.show').length + document.querySelectorAll('.releases.show').length >= 2);
     }
     renderFooter();
@@ -435,6 +511,7 @@
         { name: 'Demo Release One — LP', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()), orders: 142, units: 168 },
         { name: 'Demo Release Two — Deluxe 2xLP', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(Date.now() + 86400000)), orders: 37, units: 41 },
         { name: 'Demo Release Three — CD', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(Date.now() + 4 * 86400000)), orders: 12, units: 12 },
+        { name: 'Demo Release Four — 7"', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(Date.now() + 20 * 86400000)), orders: 9, units: 9 },
       ],
     };
   }

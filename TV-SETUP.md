@@ -66,6 +66,23 @@ Options you can add to the URL: `&d2c=12:00&b2b=15:00` (deadlines, 24-hour),
 
 To get out of Chrome kiosk mode: `Alt+F4` (Windows) or `Cmd+Q` (Mac).
 
+## Mounting the TV vertically
+
+The page switches to a tall layout by itself whenever the screen is taller
+than it is wide: goals stacked, tiles three across, releases as a list. The
+TV hangs on its side, but the **picture has to be rotated by whatever drives
+it**, because the TV itself won't rotate the picture:
+
+- **Windows / Mac:** Display settings → Orientation → Portrait (Mac:
+  System Settings → Displays → Rotation 90°). Reliable.
+- **Google TV / Fire TV / Roku:** these streamers always send a landscape
+  picture. In Fully Kiosk try *Settings → Device Management → Screen
+  Orientation → Portrait*; some boxes honor it, many ignore it. If yours
+  ignores it, use a small PC (or an old laptop) instead.
+
+Test before mounting: if the page shows the tall layout with text reading
+the right way up, you're set.
+
 ---
 
 ## What the numbers mean
@@ -97,8 +114,9 @@ i.e. the share you'd need to ship by then at an even pace.
 **Pre-order releases strip:** the next 4 active campaigns from the inventory
 app's Pre-Orders page, soonest first, with how many held orders and units are
 waiting on each (counted live from Packiyo the same way the Pre-Orders page
-matches them, by SKU). Cards are all one neutral color; the date reads
-OVERDUE, TODAY or TMRW when it's close. It steps aside when both the bulk-ship and can't-be-picked banners are
+matches them, by SKU). Cards stay gray until release week, then pulse:
+green within 7 days, yellow within 3 days, red on release day (and after it,
+until the campaign is marked released on the Pre-Orders page). It steps aside when both the bulk-ship and can't-be-picked banners are
 up. Releasing or archiving a campaign on the Pre-Orders page drops it here.
 
 **Last action box (next to the clock):** the most recent pick into a tote or
