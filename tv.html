@@ -41,19 +41,17 @@
   }
 
   /* ── header ── */
-  header { display: flex; align-items: center; justify-content: space-between; }
-  .brand { font-size: 2.2vw; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
-  .brand small { display: block; font-size: 1.1vw; color: var(--ink-2); font-weight: 600; letter-spacing: .12em; }
-  .right { display: flex; align-items: center; gap: 2vw; }
-  .clock { text-align: right; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 2vw; flex: 0 0 auto; }
+  .right { display: flex; align-items: center; justify-content: space-between; gap: 2vw; flex: 1 1 auto; min-width: 0; }
+  .clock { text-align: right; flex-shrink: 0; white-space: nowrap; }
   .last {
     display: none; background: color-mix(in srgb, var(--c) 18%, var(--panel)); border: .25vw solid var(--c);
-    border-radius: 1vw; padding: 1.3vh 1.6vw; max-width: 42vw;
+    border-radius: 1vw; padding: 1.3vh 1.6vw; min-width: 0; max-width: 60vw;
   }
   .last.show { display: block; }
   .last .what { font-size: 2.2vw; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .last .what b { color: var(--c); }
-  .last .ago { font-size: 1.35vw; font-weight: 700; color: var(--ink-2); margin-top: .3vh; }
+  .last .ago { font-size: 1.5vw; font-weight: 700; color: var(--ink-2); margin-top: .3vh; }
   .clock .time { font-size: 5.4vw; font-weight: 800; line-height: 1; }
   .clock .date { font-size: 1.3vw; color: var(--ink-2); font-weight: 600; margin-top: .4vh; }
 
@@ -143,7 +141,6 @@
 </head>
 <body>
   <header>
-    <div class="brand">Fat Possum Warehouse<small>Today's shipping</small></div>
     <div class="right">
       <div class="last" id="last"></div>
       <div class="clock"><div class="time" id="time">--:--</div><div class="date" id="date"></div></div>
@@ -386,10 +383,10 @@
     const sameDay = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(at)
       === new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
     const what = latest.kind === 'ship'
-      ? '📦&nbsp; Shipped <b>' + esc(latest.order || 'an order') + '</b> at ' + time
-      : '🛒&nbsp; Picked into <b>' + esc(latest.tote || 'a tote') + '</b> at ' + time;
+      ? '📦&nbsp; Last shipped <b>' + esc(latest.order || 'an order') + '</b>'
+      : '🛒&nbsp; Last picked into <b>' + esc(latest.tote || 'a tote') + '</b>';
     const ago = !sameDay ? 'Nothing yet today'
-      : mins < 1 ? 'Just now' : mins < 60 ? mins + ' min ago' : fmtLeft(mins) + ' ago';
+      : time + ' · ' + (mins < 1 ? 'just now' : mins < 60 ? mins + ' min ago' : fmtLeft(mins) + ' ago');
     el.style.setProperty('--c', (!sameDay || mins >= QUIET_MIN) ? 'var(--orange)' : 'var(--teal)');
     el.innerHTML = '<div class="what">' + what + '</div><div class="ago">' + ago + '</div>';
     el.classList.add('show');
