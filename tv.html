@@ -126,7 +126,10 @@
   }
 
   /* ── stat tiles ── */
-  .tiles { display: grid; grid-template-columns: repeat(6, 1fr) 1.5fr; gap: 1vw; }
+  /* Flex, not a fixed grid: tiles at 0 are left out and the rest stretch to fill. */
+  .tiles { display: flex; gap: 1vw; }
+  .tiles > .tile { flex: 1 1 0; min-width: 0; }
+  .tiles > .tile.wide { flex-grow: 1.5; }
   .tile {
     background: var(--panel); border-radius: 1.2vw; padding: 1.2vh 1vw 1.4vh;
     border-top: .5vw solid var(--c);
@@ -194,10 +197,11 @@
     .rel .name { font-size: 2.9vw; }
     .rel .count { font-size: 2.4vw; }
 
-    .tiles { grid-template-columns: repeat(3, 1fr); gap: 1.6vw; }
+    .tiles { flex-wrap: wrap; gap: 1.6vw; }
+    .tiles > .tile { flex: 1 1 30%; }
     .tile { border-radius: 2.2vw; padding: .5vh 2vw .7vh; border-top-width: 1vw; }
-    .tile:last-child { grid-column: 1 / -1; display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 0 3vw; text-align: left; }
-    .tile:last-child .orders { justify-content: flex-start; margin-top: 0; }
+    .tiles > .tile.wide { flex-basis: 100%; display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 0 3vw; text-align: left; }
+    .tile.wide .orders { justify-content: flex-start; margin-top: 0; }
     .tile .n { font-size: 6.6vw; line-height: 1; }
     .tile .l { font-size: 2.5vw; }
     .tile .sub { font-size: 2.6vw; }
@@ -376,12 +380,13 @@
       ['UPS',           d.ups,           'var(--orange)', upsSplit],
       ['International', d.international, 'var(--teal)'],
       ['In Totes',      d.inTotes,       'var(--purple)'],
-      ['Shipped Today', d.shippedToday,  'var(--green)'],
+      ['Shipped Today', d.shippedToday,  'var(--green)', null, 'keep'],
       ['On Hold',       d.onHold,        'var(--yellow)'],
-      ['Backorders',    d.backordered,   'var(--pink)', backorderList(d)],
+      ['Backorders',    d.backordered,   'var(--pink)', backorderList(d), 'wide'],
     ];
-    document.getElementById('tiles').innerHTML = tiles.map(t =>
-      '<div class="tile' + (t[1] ? '' : ' zero') + '" style="--c:' + t[2] + '">'
+    // A tile at 0 drops off the screen; Shipped Today always stays.
+    document.getElementById('tiles').innerHTML = tiles.filter(t => t[1] !== 0 || t[4] === 'keep').map(t =>
+      '<div class="tile' + (t[1] ? '' : ' zero') + (t[4] === 'wide' ? ' wide' : '') + '" style="--c:' + t[2] + '">'
       + '<div class="n">' + (t[1] == null ? '–' : t[1]) + '</div><div class="l">' + t[0] + '</div>'
       + (t[3] ? '<div class="sub">' + t[3] + '</div>' : '') + '</div>').join('');
   }

@@ -97,6 +97,9 @@ the right way up, you're set.
 | On Hold | Open orders on a hold (fraud, address, payment, operator, or a hold-until date) — mostly pre-orders waiting for release |
 | Backorders | Not on hold but not ready to ship, almost always waiting on stock. Shows the oldest order numbers |
 
+A tile at 0 drops off the screen and the others widen to fill the row.
+Shipped Today always stays, even at 0.
+
 **Can't-be-picked banner (red):** shows when a ready-to-ship order isn't ready
 to pick in Packiyo (usually stock not in a pick bin), with the SKUs on the most
 of those orders — same count as Packiyo's "Unpickable Orders".
