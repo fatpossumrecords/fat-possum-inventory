@@ -6,6 +6,8 @@
                                   (rejects any :id other than the one
                                   known gist — not a general GitHub proxy)
      - GET/POST/PATCH /packiyo/* -> https://fatpossum.app.packiyo.com/api/v1/*
+     - GET /dashboard/summary   -> warehouse TV counts (see dashboard.js;
+                                    gated by DASHBOARD_KEY, not Google)
      - POST /error-log          -> appends a client-side error report to
                                     fp_error_log.json in the same gist
 
@@ -27,6 +29,8 @@
    admin role even in shadow mode's "would this pass" logging, since
    that file controls who can grant themselves access.
    ============================================================ */
+
+import { handleDashboard } from './dashboard.js';
 
 const ALLOWED_ORIGIN   = 'https://fatpossumrecords.github.io';
 const GIST_ID           = 'e79a142da6ddbc0a77560802db1ce780';
@@ -63,6 +67,10 @@ export default {
 
     if (url.pathname.startsWith('/packiyo/')) {
       return handlePackiyo(request, url, env);
+    }
+
+    if (url.pathname === '/dashboard/summary') {
+      return handleDashboard(request, url, env, corsHeaders);
     }
 
     if (url.pathname === '/error-log') {

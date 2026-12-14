@@ -2,7 +2,7 @@
 
 Cloudflare Worker that holds the GitHub Gist PAT and Packiyo API token
 server-side, so the browser app (`app.js` etc.) never receives them
-directly. It exposes exactly three operations:
+directly. It exposes exactly four operations:
 
 - `GET`/`PATCH /gist/e79a142da6ddbc0a77560802db1ce780` → proxies to
   `https://api.github.com/gists/:id`, injecting the real GitHub token.
@@ -10,6 +10,10 @@ directly. It exposes exactly three operations:
 - `GET`/`POST`/`PATCH /packiyo/*` → proxies to
   `https://fatpossum.app.packiyo.com/api/v1/*`, injecting the real Packiyo
   bearer token.
+- `GET /dashboard/summary?key=…` → aggregate order counts for the warehouse
+  TV screen (`tv.html`). The TV can't sign in with Google, so this route is
+  gated by the `DASHBOARD_KEY` secret instead, and returns counts only — no
+  names, addresses or order numbers. Cached for 60 seconds.
 - `POST /error-log` → appends a client-reported JS error to
   `fp_error_log.json` in the same gist (capped at the 200 most recent).
   Viewable from Settings → Admin → Error Log in the app. Uses the same
@@ -49,3 +53,14 @@ Rotate both before putting the new values into Worker secrets:
 
 Same as above — `npx wrangler secret put GIST_TOKEN` (or `PACKIYO_TOKEN`)
 from this directory. No redeploy of the app itself needed.
+
+## Warehouse TV dashboard
+
+```sh
+npx wrangler secret put DASHBOARD_KEY   # any long random string
+npx wrangler deploy
+```
+
+Then open `https://fatpossumrecords.github.io/fat-possum-inventory/tv.html?key=<that string>`
+once on the TV computer (see `TV-SETUP.md` in the repo root). Change the key
+to cut off a screen.

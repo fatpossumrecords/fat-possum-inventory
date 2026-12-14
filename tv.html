@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fat Possum — Warehouse</title>
+<link rel="icon" href="favicon.svg">
+<!--
+  Warehouse TV dashboard. Open once on the TV computer as:
+    https://fatpossumrecords.github.io/fat-possum-inventory/tv.html?key=<DASHBOARD_KEY>
+  The key is remembered, so later loads can drop it. ?demo=1 shows made-up numbers.
+  Deadlines can be changed with ?d2c=12:00&b2b=15:00 and the bulk-ship flag
+  threshold with ?bulk=5.
+-->
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: #151923;
+    --panel-2: #1c2230;
+    --ink: #f4f6fb;
+    --ink-2: #a9b1c4;
+    --track: #2b3346;
+    --green: #2ee86b;
+    --yellow: #ffd23f;
+    --orange: #ff8a3d;
+    --red: #ff4d5e;
+    --blue: #3db8ff;
+    --purple: #b48cff;
+    --pink: #ff5fb0;
+    --teal: #2de0d0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; cursor: none; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    gap: 1.6vh;
+    padding: 2vh 2vw;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── header ── */
+  header { display: flex; align-items: center; justify-content: space-between; }
+  .brand { font-size: 2.2vw; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+  .brand small { display: block; font-size: 1.1vw; color: var(--ink-2); font-weight: 600; letter-spacing: .12em; }
+  .clock { text-align: right; }
+  .clock .time { font-size: 5.4vw; font-weight: 800; line-height: 1; }
+  .clock .date { font-size: 1.3vw; color: var(--ink-2); font-weight: 600; margin-top: .4vh; }
+
+  /* ── bulk ship banner ── */
+  .bulk {
+    display: none;
+    align-items: center; gap: 1.5vw;
+    background: var(--yellow); color: #1a1400;
+    border-radius: 1.2vw; padding: 1.4vh 2vw;
+    font-weight: 800;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  .bulk.show { display: flex; }
+  .bulk .icon { font-size: 3.2vw; line-height: 1; }
+  .bulk .head { font-size: 2.4vw; text-transform: uppercase; letter-spacing: .03em; }
+  .bulk .detail { font-size: 1.4vw; font-weight: 700; opacity: .85; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,210,63,.7); } 50% { box-shadow: 0 0 0 1.2vw rgba(255,210,63,0); } }
+
+  /* ── goal panels ── */
+  .goals { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1.4vw; min-height: 0; }
+  .goal {
+    background: var(--panel); border-radius: 1.4vw; padding: 2vh 2vw;
+    display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2vw;
+    border: .35vw solid transparent; min-height: 0;
+  }
+  .goal.done   { border-color: var(--green); }
+  .goal.late   { border-color: var(--red); }
+  .donut { width: 21vw; height: 21vw; max-height: 42vh; max-width: 42vh; position: relative; }
+  .donut svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .donut .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .donut .pct { font-size: 5.2vw; font-weight: 900; line-height: 1; }
+  .donut .pct-label { font-size: 1vw; color: var(--ink-2); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; margin-top: .4vh; }
+  .goal-body { display: flex; flex-direction: column; gap: 1.2vh; min-width: 0; }
+  .goal-title { font-size: 3.2vw; font-weight: 900; line-height: 1; }
+  .goal-title span { color: var(--ink-2); font-weight: 700; font-size: 1.8vw; }
+  .goal-nums { display: flex; gap: 2.4vw; }
+  .goal-nums div { font-size: 1.1vw; color: var(--ink-2); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+  .goal-nums b { display: block; font-size: 4.6vw; color: var(--ink); line-height: 1.05; letter-spacing: 0; }
+  .countdown { font-size: 2.4vw; font-weight: 800; }
+  .motivator { font-size: 1.8vw; font-weight: 700; line-height: 1.25; }
+
+  /* ── stat tiles ── */
+  .tiles { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1vw; }
+  .tile {
+    background: var(--panel); border-radius: 1.2vw; padding: 1.6vh 1vw 1.8vh;
+    border-top: .5vw solid var(--c);
+    text-align: center;
+  }
+  .tile .n { font-size: 5.2vw; font-weight: 900; line-height: 1.05; color: var(--c); }
+  .tile .l { font-size: 1.15vw; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--ink); }
+  .tile.zero .n { color: var(--track); }
+
+  footer { display: flex; justify-content: space-between; font-size: .9vw; color: var(--ink-2); font-weight: 600; }
+  footer .bad { color: var(--red); font-weight: 800; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">Fat Possum Warehouse<small>Today's shipping</small></div>
+    <div class="clock"><div class="time" id="time">--:--</div><div class="date" id="date"></div></div>
+  </header>
+
+  <div class="bulk" id="bulk">
+    <div class="icon">📦</div>
+    <div>
+      <div class="head" id="bulk-head">Bulk ship ready</div>
+      <div class="detail" id="bulk-detail"></div>
+    </div>
+  </div>
+
+  <section class="goals">
+    <div class="goal" id="goal-d2c"></div>
+    <div class="goal" id="goal-b2b"></div>
+  </section>
+
+  <section class="tiles" id="tiles"></section>
+
+  <footer>
+    <span id="updated">Loading…</span>
+    <span id="status"></span>
+  </footer>
+
+<script>
+(function () {
+  const WORKER = 'https://fp-gist-proxy.fatpossum.workers.dev';
+  const TZ = 'America/Chicago';
+  const REFRESH_MS = 60 * 1000;
+
+  const params = new URLSearchParams(location.search);
+  const demo = params.has('demo');
+  if (params.get('key')) { try { localStorage.setItem('fp_tv_key', params.get('key')); } catch (e) {} }
+  let key = params.get('key');
+  try { key = key || localStorage.getItem('fp_tv_key'); } catch (e) {}
+
+  const BULK_MIN = parseInt(params.get('bulk') || '5', 10);
+  const GOALS = {
+    d2c: { label: 'D2C', due: params.get('d2c') || '12:00' },
+    b2b: { label: 'B2B', due: params.get('b2b') || '15:00' },
+  };
+
+  let data = null, lastOk = 0, lastErr = '';
+
+  // ── time helpers (always warehouse time, whatever the PC's clock zone) ──
+  function nowParts() {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+      weekday: 'long', month: 'long', day: 'numeric',
+    }).formatToParts(new Date()).map(x => [x.type, x.value]));
+    return { h: +p.hour, m: +p.minute, s: +p.second, weekday: p.weekday, month: p.month, day: p.day };
+  }
+  function minutesNow() { const p = nowParts(); return p.h * 60 + p.m + p.s / 60; }
+  function parseHM(s) { const [h, m] = s.split(':').map(Number); return h * 60 + (m || 0); }
+  function fmtHM(mins) {
+    let h = Math.floor(mins / 60), m = Math.round(mins % 60);
+    const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12;
+    return h + ':' + String(m).padStart(2, '0') + ' ' + ap;
+  }
+  function fmtLeft(mins) {
+    mins = Math.max(0, Math.floor(mins));
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return h ? h + 'h ' + m + 'm' : m + 'm';
+  }
+
+  // ── render ──
+  function renderClock() {
+    const p = nowParts();
+    let h = p.h % 12 || 12;
+    document.getElementById('time').textContent = h + ':' + String(p.m).padStart(2, '0') + (p.h >= 12 ? ' PM' : ' AM');
+    document.getElementById('date').textContent = p.weekday + ', ' + p.month + ' ' + p.day;
+  }
+
+  function donut(pct, color) {
+    const r = 42, c = 2 * Math.PI * r, done = Math.max(0, Math.min(1, pct)) * c;
+    return '<svg viewBox="0 0 100 100" aria-hidden="true">'
+      + '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="var(--track)" stroke-width="12"/>'
+      + (done > 0 ? '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round"'
+        + ' stroke-dasharray="' + done + ' ' + c + '"/>' : '')
+      + '</svg>';
+  }
+
+  const CHEERS = [
+    "Let's go — every box out the door counts!",
+    'Keep the line moving!',
+    "You've got this. Pick, pack, ship!",
+    'Strong pace — keep it rolling!',
+    'One more cart, one step closer!',
+  ];
+
+  function renderGoal(id, seg, g) {
+    const el = document.getElementById('goal-' + id);
+    const shipped = seg.shipped || 0, left = seg.toShip || 0, total = shipped + left;
+    const pct = total ? shipped / total : 1;
+    const now = minutesNow(), due = parseHM(g.due), minsLeft = due - now;
+
+    let state, color, countdown, msg;
+    if (left === 0) {
+      state = 'done'; color = 'var(--green)';
+      countdown = shipped ? '✅ All ' + g.label + ' orders shipped!' : '✅ No ' + g.label + ' orders waiting';
+      msg = shipped ? 'Great work, team! 🎉' : 'Nothing in the queue right now.';
+    } else if (minsLeft <= 0) {
+      state = 'late'; color = 'var(--red)';
+      countdown = '⏰ Past ' + fmtHM(due) + ' goal';
+      msg = left + ' still to go — finish strong!';
+    } else {
+      const perHour = Math.ceil(left / (minsLeft / 60));
+      state = 'go';
+      color = minsLeft < 60 ? 'var(--orange)' : pct >= .5 ? 'var(--green)' : 'var(--blue)';
+      countdown = '⏱ ' + fmtLeft(minsLeft) + ' left';
+      const cheer = CHEERS[Math.floor(Date.now() / 120000) % CHEERS.length];
+      msg = 'Need about <b style="color:' + color + '">' + perHour + ' per hour</b> to make it. ' + cheer;
+    }
+
+    el.className = 'goal ' + state;
+    el.innerHTML =
+      '<div class="donut">' + donut(pct, color)
+      + '<div class="center"><div class="pct">' + Math.round(pct * 100) + '%</div><div class="pct-label">done</div></div></div>'
+      + '<div class="goal-body">'
+      + '<div class="goal-title">' + g.label + ' <span>by ' + fmtHM(due) + '</span></div>'
+      + '<div class="goal-nums"><div>Shipped<b style="color:var(--green)">' + shipped + '</b></div>'
+      + '<div>Left<b>' + left + '</b></div></div>'
+      + '<div class="countdown" style="color:' + color + '">' + countdown + '</div>'
+      + '<div class="motivator">' + msg + '</div>'
+      + '</div>';
+  }
+
+  function renderTiles(d) {
+    const tiles = [
+      ['To Ship',       d.toShip,        'var(--blue)'],
+      ['Shipped Today', d.shippedToday,  'var(--green)'],
+      ['On Hold',       d.onHold,        'var(--yellow)'],
+      ['Unpickable',    d.unpickable,    'var(--red)'],
+      ['In Totes',      d.inTotes,       'var(--purple)'],
+      ['UPS',           d.ups,           'var(--orange)'],
+      ['International', d.international, 'var(--teal)'],
+    ];
+    document.getElementById('tiles').innerHTML = tiles.map(t =>
+      '<div class="tile' + (t[1] ? '' : ' zero') + '" style="--c:' + t[2] + '">'
+      + '<div class="n">' + (t[1] == null ? '–' : t[1]) + '</div><div class="l">' + t[0] + '</div></div>').join('');
+  }
+
+  function renderBulk(d) {
+    const el = document.getElementById('bulk');
+    const groups = (d.bulk || []).filter(g => g.count >= BULK_MIN);
+    if (!groups.length) { el.classList.remove('show'); return; }
+    const n = groups.reduce((s, g) => s + g.count, 0);
+    document.getElementById('bulk-head').textContent = 'Bulk ship ready — ' + n + ' orders';
+    document.getElementById('bulk-detail').textContent = groups.slice(0, 3)
+      .map(g => g.count + ' × ' + g.label).join('   •   ');
+    el.classList.add('show');
+  }
+
+  function renderFooter() {
+    const up = document.getElementById('updated'), st = document.getElementById('status');
+    if (!lastOk) { up.textContent = lastErr ? '' : 'Loading…'; }
+    else {
+      const ago = Math.round((Date.now() - lastOk) / 60000);
+      up.textContent = 'Updated ' + (ago < 1 ? 'just now' : ago + ' min ago') + (demo ? '  •  DEMO DATA' : '');
+    }
+    const stale = lastOk && Date.now() - lastOk > 5 * 60000;
+    st.className = (lastErr && (!lastOk || stale)) ? 'bad' : '';
+    st.textContent = !key && !demo ? 'No dashboard key — open this page once with ?key=…'
+      : (lastErr && (!lastOk || stale)) ? '⚠ Can’t reach Packiyo: ' + lastErr : '';
+  }
+
+  function renderAll() {
+    renderClock();
+    if (data) {
+      renderGoal('d2c', data.d2c || {}, GOALS.d2c);
+      renderGoal('b2b', data.b2b || {}, GOALS.b2b);
+      renderTiles(data);
+      renderBulk(data);
+    }
+    renderFooter();
+  }
+
+  // ── data ──
+  function demoData() {
+    return {
+      toShip: 84, shippedToday: 61, onHold: 53, unpickable: 4, inTotes: 7, ups: 3, international: 6,
+      d2c: { toShip: 79, shipped: 58 }, b2b: { toShip: 5, shipped: 3 },
+      bulk: [{ count: 14, label: 'FP1697-1' }, { count: 6, label: 'FP1027-9' }],
+    };
+  }
+
+  async function load() {
+    if (demo) { data = demoData(); lastOk = Date.now(); lastErr = ''; renderAll(); return; }
+    if (!key) { renderAll(); return; }
+    try {
+      const res = await fetch(WORKER + '/dashboard/summary?key=' + encodeURIComponent(key), { cache: 'no-store' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || ('HTTP ' + res.status));
+      data = body; lastOk = Date.now(); lastErr = body.stale ? (body.error || 'stale') : '';
+    } catch (e) {
+      lastErr = e.message || 'network error';
+    }
+    renderAll();
+  }
+
+  // Keep the screen awake where the browser allows it.
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+
+  load();
+  keepAwake();
+  setInterval(load, REFRESH_MS);
+  setInterval(renderAll, 1000);
+  // Reload the page itself at 4 AM so design changes reach the TV without anyone touching it.
+  const loadedAt = Date.now();
+  setInterval(() => {
+    const p = nowParts();
+    if (p.h === 4 && p.m < 5 && Date.now() - loadedAt > 10 * 60000) location.reload();
+  }, 60 * 1000);
+})();
+</script>
+</body>
+</html>
