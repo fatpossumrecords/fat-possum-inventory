@@ -94,5 +94,12 @@ Central time. "Next goal" breaks what's left into the coming half hour: the
 orders left × (minutes to the next :00 or :30 ÷ minutes to the deadline),
 i.e. the share you'd need to ship by then at an even pace.
 
+**Pre-order releases strip:** the next 4 active campaigns from the inventory
+app's Pre-Orders page, soonest first, with how many held orders and units are
+waiting on each (counted live from Packiyo the same way the Pre-Orders page
+matches them, by SKU). Overdue campaigns show red, today orange, tomorrow
+yellow. It steps aside when both the bulk-ship and can't-be-picked banners are
+up. Releasing or archiving a campaign on the Pre-Orders page drops it here.
+
 **Bulk ship banner:** shows when at least 5 pickable orders (not in a tote yet)
 have exactly the same contents — the kind of batch Packiyo's Bulk Ship can do.

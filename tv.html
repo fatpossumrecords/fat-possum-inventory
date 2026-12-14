@@ -89,7 +89,27 @@
   .motivator { font-size: 1.7vw; font-weight: 800; line-height: 1.2; }
   body.tight .cheer { display: none; }
   body.tight .goal-body { gap: .6vh; }
+  body.tight .goal-title { font-size: 2.6vw; }
+  body.tight .goal-nums b { font-size: 3.4vw; }
+  body.tight .countdown { font-size: 2vw; }
   .cheer { font-size: 1.4vw; font-weight: 600; color: var(--ink-2); line-height: 1.25; }
+
+  /* ── pre-order release strip ── */
+  .releases { display: none; flex-direction: column; gap: .6vh; flex: 0 0 auto; }
+  .releases.show { display: flex; }
+  .releases .label { font-size: .95vw; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+  .releases .row { display: flex; gap: 1vw; }
+  .rel {
+    flex: 1; min-width: 0; background: var(--panel); border-radius: 1vw; padding: 1vh 1vw;
+    display: flex; align-items: center; gap: 1vw; border-left: .5vw solid var(--c);
+  }
+  .rel .when { flex-shrink: 0; text-align: center; min-width: 5.6vw; }
+  .rel .when b { display: block; font-size: 1.6vw; font-weight: 900; color: var(--c); line-height: 1.05; }
+  .rel .when span { font-size: .95vw; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .06em; }
+  .rel .what { min-width: 0; }
+  .rel .name { font-size: 1.45vw; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rel .count { font-size: 1.15vw; font-weight: 700; color: var(--ink-2); }
+  .rel .count b { color: var(--ink); }
 
   /* ── stat tiles ── */
   .tiles { display: grid; grid-template-columns: repeat(6, 1fr) 1.5fr; gap: 1vw; }
@@ -138,6 +158,8 @@
     <div class="goal" id="goal-d2c"></div>
     <div class="goal" id="goal-b2b"></div>
   </section>
+
+  <section class="releases" id="releases"></section>
 
   <section class="tiles" id="tiles"></section>
 
@@ -307,6 +329,36 @@
     el.classList.add('show');
   }
 
+  // Calendar days from today (warehouse time) to a YYYY-MM-DD date.
+  function daysUntil(ymd) {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()); // YYYY-MM-DD
+    return Math.round((Date.parse(ymd + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000);
+  }
+
+  function renderReleases(d) {
+    const el = document.getElementById('releases');
+    const list = (d.releases || []).slice(0, 4);
+    if (!list.length) { el.classList.remove('show'); return; }
+    // Alert banners win the space: with both up, the schedule steps aside.
+    if (document.querySelectorAll('.bulk.show').length >= 2) { el.classList.remove('show'); return; }
+    el.innerHTML = '<div class="label">📅 Pre-order releases</div><div class="row">' + list.map(r => {
+      const days = daysUntil(r.releaseDate);
+      const date = new Date(r.releaseDate + 'T12:00:00Z');
+      const short = date.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'numeric', day: 'numeric' });
+      let big, small, color;
+      if (days < 0)        { big = 'OVERDUE';  small = short; color = 'var(--red)'; }
+      else if (days === 0) { big = 'TODAY';    small = short; color = 'var(--orange)'; }
+      else if (days === 1) { big = 'TMRW';     small = short; color = 'var(--yellow)'; }
+      else                 { big = short.split(',')[0].toUpperCase(); small = short.split(', ')[1] + ' · ' + days + 'd'; color = 'var(--green)'; }
+      return '<div class="rel" style="--c:' + color + '">'
+        + '<div class="when"><b>' + big + '</b><span>' + esc(small) + '</span></div>'
+        + '<div class="what"><div class="name">' + esc(r.name) + '</div>'
+        + '<div class="count"><b>' + (r.orders || 0) + '</b> orders · <b>' + (r.units || 0) + '</b> units</div></div>'
+        + '</div>';
+    }).join('') + '</div>';
+    el.classList.add('show');
+  }
+
   function renderFooter() {
     const up = document.getElementById('updated'), st = document.getElementById('status');
     if (!lastOk) { up.textContent = lastErr ? '' : 'Loading…'; }
@@ -328,7 +380,9 @@
       renderTiles(data);
       renderBulk(data);
       renderUnpickable(data);
-      document.body.classList.toggle('tight', document.querySelectorAll('.bulk.show').length >= 2);
+      renderReleases(data);
+      document.body.classList.toggle('tight',
+        document.querySelectorAll('.bulk.show').length + document.querySelectorAll('.releases.show').length >= 2);
     }
     renderFooter();
   }
@@ -341,6 +395,11 @@
       unpickableSkus: [{ sku: 'FP1697-2', orders: 2 }, { sku: 'FP1027-9', orders: 1 }, { sku: 'LUM030LP7', orders: 1 }],
       d2c: { toShip: 79, shipped: 58 }, b2b: { toShip: 5, shipped: 3 },
       bulk: [{ count: 14, label: 'FP1697-1' }, { count: 6, label: 'FP1027-9' }],
+      releases: [
+        { name: 'Demo Release One — LP', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()), orders: 142, units: 168 },
+        { name: 'Demo Release Two — Deluxe 2xLP', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(Date.now() + 86400000)), orders: 37, units: 41 },
+        { name: 'Demo Release Three — CD', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(Date.now() + 4 * 86400000)), orders: 12, units: 12 },
+      ],
     };
   }
 
