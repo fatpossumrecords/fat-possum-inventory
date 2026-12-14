@@ -88,10 +88,11 @@ async function fetchAll(endpoint, env) {
 // ── SUMMARY ─────────────────────────────────────────────────
 async function buildSummary(env, readGistFile) {
   const dayStart = startOfTodayISO();
-  const [open, shipped, campaigns] = await Promise.all([
+  const [open, shipped, campaigns, lastPick] = await Promise.all([
     fetchAll('/orders?include=order_items,shipping_method&filter[fulfilled]=false', env),
     fetchAll('/orders?filter[fulfilled]=true&filter[fulfilled_at_min]=' + encodeURIComponent(dayStart), env),
     loadActiveCampaigns(env, readGistFile),
+    loadLastPick(env),
   ]);
 
   const itemsById = {};
@@ -156,10 +157,14 @@ async function buildSummary(env, readGistFile) {
     }
   }
 
+  let lastShip = null;
   for (const o of shipped.data) {
     const a = o.attributes || {};
     if (/cancel/i.test(a.status_text || '')) continue;
     c[isB2B(a) ? 'b2b' : 'd2c'].shipped++;
+    if (a.fulfilled_at && (!lastShip || a.fulfilled_at > lastShip.at)) {
+      lastShip = { at: a.fulfilled_at, order: a.number || '' };
+    }
   }
 
   const releases = campaigns
@@ -193,7 +198,32 @@ async function buildSummary(env, readGistFile) {
     b2b: c.b2b,
     bulk,
     releases,
+    lastPick,   // { at, tote } or null
+    lastShip,   // { at, order } or null; today only
   };
+}
+
+// ── LAST ACTIVITY ───────────────────────────────────────────
+// Packiyo's API records when items were picked into totes and when orders
+// shipped, but not which user did it, so this reports time and tote only.
+async function loadLastPick(env) {
+  try {
+    const r = await packiyoGet('/totes?include=order_items&sort=-updated_at&page[size]=100', env);
+    const toteOf = {};
+    for (const t of r.data || []) {
+      for (const it of ((t.relationships && t.relationships.order_items && t.relationships.order_items.data) || [])) {
+        toteOf[it.id] = (t.attributes && t.attributes.name) || '';
+      }
+    }
+    let best = null;
+    for (const inc of r.included || []) {
+      const at = inc.attributes && inc.attributes.picked_at;
+      if (at && (!best || at > best.at)) best = { at, tote: toteOf[inc.id] || '' };
+    }
+    return best;
+  } catch (e) {
+    return null;   // never let this sink the whole summary
+  }
 }
 
 // ── PRE-ORDER RELEASES ──────────────────────────────────────

@@ -44,7 +44,16 @@
   header { display: flex; align-items: center; justify-content: space-between; }
   .brand { font-size: 2.2vw; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
   .brand small { display: block; font-size: 1.1vw; color: var(--ink-2); font-weight: 600; letter-spacing: .12em; }
+  .right { display: flex; align-items: center; gap: 2vw; }
   .clock { text-align: right; }
+  .last {
+    display: none; background: color-mix(in srgb, var(--c) 18%, var(--panel)); border: .25vw solid var(--c);
+    border-radius: 1vw; padding: 1.3vh 1.6vw; max-width: 42vw;
+  }
+  .last.show { display: block; }
+  .last .what { font-size: 2.2vw; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .last .what b { color: var(--c); }
+  .last .ago { font-size: 1.35vw; font-weight: 700; color: var(--ink-2); margin-top: .3vh; }
   .clock .time { font-size: 5.4vw; font-weight: 800; line-height: 1; }
   .clock .date { font-size: 1.3vw; color: var(--ink-2); font-weight: 600; margin-top: .4vh; }
 
@@ -135,7 +144,10 @@
 <body>
   <header>
     <div class="brand">Fat Possum Warehouse<small>Today's shipping</small></div>
-    <div class="clock"><div class="time" id="time">--:--</div><div class="date" id="date"></div></div>
+    <div class="right">
+      <div class="last" id="last"></div>
+      <div class="clock"><div class="time" id="time">--:--</div><div class="date" id="date"></div></div>
+    </div>
   </header>
 
   <div class="bulk" id="bulk">
@@ -247,8 +259,8 @@
       msg = shipped ? 'Great work, team! 🎉' : 'Nothing in the queue right now.';
     } else if (minsLeft <= 0) {
       state = 'late'; color = 'var(--red)';
-      countdown = '⏰ Past ' + fmtHM(due) + ' goal';
-      msg = left + ' still to go — finish strong!';
+      countdown = '⏰ Past goal';
+      msg = left + ' to go — finish strong!';
     } else {
       // Next checkpoint: the coming :00 or :30, or the deadline if that's sooner.
       // The share of the remaining orders due by then, at an even pace to the deadline.
@@ -345,17 +357,41 @@
       const days = daysUntil(r.releaseDate);
       const date = new Date(r.releaseDate + 'T12:00:00Z');
       const short = date.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'numeric', day: 'numeric' });
-      let big, small, color;
-      if (days < 0)        { big = 'OVERDUE';  small = short; color = 'var(--red)'; }
-      else if (days === 0) { big = 'TODAY';    small = short; color = 'var(--orange)'; }
-      else if (days === 1) { big = 'TMRW';     small = short; color = 'var(--yellow)'; }
-      else                 { big = short.split(',')[0].toUpperCase(); small = short.split(', ')[1] + ' · ' + days + 'd'; color = 'var(--green)'; }
-      return '<div class="rel" style="--c:' + color + '">'
+      // One color for every card, so the schedule doesn't compete with the alerts.
+      let big, small;
+      if (days < 0)        { big = 'OVERDUE';  small = short; }
+      else if (days === 0) { big = 'TODAY';    small = short; }
+      else if (days === 1) { big = 'TMRW';     small = short; }
+      else                 { big = short.split(',')[0].toUpperCase(); small = short.split(', ')[1] + ' · ' + days + 'd'; }
+      return '<div class="rel" style="--c:var(--ink-2)">'
         + '<div class="when"><b>' + big + '</b><span>' + esc(small) + '</span></div>'
         + '<div class="what"><div class="name">' + esc(r.name) + '</div>'
         + '<div class="count"><b>' + (r.orders || 0) + '</b> orders · <b>' + (r.units || 0) + '</b> units</div></div>'
         + '</div>';
     }).join('') + '</div>';
+    el.classList.add('show');
+  }
+
+  // Most recent pick or ship. Packiyo's API doesn't say who did it, only when.
+  const QUIET_MIN = 30;
+  function renderLast(d) {
+    const el = document.getElementById('last');
+    const pick = d.lastPick, ship = d.lastShip;
+    const latest = [pick && { kind: 'pick', ...pick }, ship && { kind: 'ship', ...ship }]
+      .filter(Boolean).sort((x, y) => y.at.localeCompare(x.at))[0];
+    if (!latest) { el.classList.remove('show'); return; }
+    const at = new Date(latest.at);
+    const time = at.toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
+    const mins = Math.max(0, Math.floor((Date.now() - at) / 60000));
+    const sameDay = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(at)
+      === new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
+    const what = latest.kind === 'ship'
+      ? '📦&nbsp; Shipped <b>' + esc(latest.order || 'an order') + '</b> at ' + time
+      : '🛒&nbsp; Picked into <b>' + esc(latest.tote || 'a tote') + '</b> at ' + time;
+    const ago = !sameDay ? 'Nothing yet today'
+      : mins < 1 ? 'Just now' : mins < 60 ? mins + ' min ago' : fmtLeft(mins) + ' ago';
+    el.style.setProperty('--c', (!sameDay || mins >= QUIET_MIN) ? 'var(--orange)' : 'var(--teal)');
+    el.innerHTML = '<div class="what">' + what + '</div><div class="ago">' + ago + '</div>';
     el.classList.add('show');
   }
 
@@ -381,6 +417,7 @@
       renderBulk(data);
       renderUnpickable(data);
       renderReleases(data);
+      renderLast(data);
       document.body.classList.toggle('tight',
         document.querySelectorAll('.bulk.show').length + document.querySelectorAll('.releases.show').length >= 2);
     }
@@ -395,6 +432,8 @@
       unpickableSkus: [{ sku: 'FP1697-2', orders: 2 }, { sku: 'FP1027-9', orders: 1 }, { sku: 'LUM030LP7', orders: 1 }],
       d2c: { toShip: 79, shipped: 58 }, b2b: { toShip: 5, shipped: 3 },
       bulk: [{ count: 14, label: 'FP1697-1' }, { count: 6, label: 'FP1027-9' }],
+      lastPick: { at: new Date(Date.now() - 6 * 60000).toISOString(), tote: 'TOT-7' },
+      lastShip: { at: new Date(Date.now() - 2 * 60000).toISOString(), order: '#88752' },
       releases: [
         { name: 'Demo Release One — LP', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()), orders: 142, units: 168 },
         { name: 'Demo Release Two — Deluxe 2xLP', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(Date.now() + 86400000)), orders: 37, units: 41 },

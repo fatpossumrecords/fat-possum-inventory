@@ -97,9 +97,14 @@ i.e. the share you'd need to ship by then at an even pace.
 **Pre-order releases strip:** the next 4 active campaigns from the inventory
 app's Pre-Orders page, soonest first, with how many held orders and units are
 waiting on each (counted live from Packiyo the same way the Pre-Orders page
-matches them, by SKU). Overdue campaigns show red, today orange, tomorrow
-yellow. It steps aside when both the bulk-ship and can't-be-picked banners are
+matches them, by SKU). Cards are all one neutral color; the date reads
+OVERDUE, TODAY or TMRW when it's close. It steps aside when both the bulk-ship and can't-be-picked banners are
 up. Releasing or archiving a campaign on the Pre-Orders page drops it here.
+
+**Last action box (next to the clock):** the most recent pick into a tote or
+shipment today, e.g. "Shipped #88752 at 1:47 PM — 2 min ago". It turns orange
+after 30 minutes with nothing new. Packiyo's API records when items are picked
+and shipped but not by whom, so it can't show a name.
 
 **Bulk ship banner:** shows when at least 5 pickable orders (not in a tote yet)
 have exactly the same contents — the kind of batch Packiyo's Bulk Ship can do.
