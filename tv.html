@@ -69,6 +69,14 @@
   .bulk .head { font-size: 2.1vw; text-transform: uppercase; letter-spacing: .03em; }
   .bulk .detail { font-size: 1.4vw; font-weight: 700; opacity: .85; }
   .bulk.alert { background: var(--red); color: #fff; animation: none; }
+  /* Three banners at once (Friday with bulk + can't-pick): one line each. */
+  body.three .bulk { padding: .5vh 2vw; gap: 1vw; }
+  body.three .bulk > div:last-child { display: flex; align-items: baseline; gap: 1.5vw; min-width: 0; }
+  body.three .bulk .icon { font-size: 2vw; }
+  body.three .bulk .head { font-size: 1.7vw; white-space: nowrap; }
+  body.three .bulk .detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bulk.week { background: var(--green); color: #032b12; animation: pulse-green 2s ease-in-out infinite; }
+  @keyframes pulse-green { 0%,100% { box-shadow: 0 0 0 0 rgba(46,232,107,.7); } 50% { box-shadow: 0 0 0 1.2vw rgba(46,232,107,0); } }
   @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,210,63,.7); } 50% { box-shadow: 0 0 0 1.2vw rgba(255,210,63,0); } }
 
   /* ── goal panels ── */
@@ -227,6 +235,14 @@
     <div>
       <div class="head" id="bulk-head">Bulk ship ready</div>
       <div class="detail" id="bulk-detail"></div>
+    </div>
+  </div>
+
+  <div class="bulk week" id="week">
+    <div class="icon">🏆</div>
+    <div>
+      <div class="head" id="week-head"></div>
+      <div class="detail" id="week-detail"></div>
     </div>
   </div>
 
@@ -415,6 +431,21 @@
     el.classList.add('show');
   }
 
+  // Fridays only (the Worker decides, in warehouse time): this week's totals and rank.
+  function renderWeek(d) {
+    const el = document.getElementById('week');
+    const w = d.weekly;
+    if (!w) { el.classList.remove('show'); return; }
+    const n = x => Number(x || 0).toLocaleString('en-US');
+    document.getElementById('week-head').textContent = 'This week: ' + n(w.items) + ' items picked';
+    const ord = r => r + (['th', 'st', 'nd', 'rd'][(r % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][r % 100] || 'th');
+    document.getElementById('week-detail').textContent = n(w.shipments) + ' shipments  •  ' + (
+      w.rank == null ? 'ranking against ' + w.year + '…'
+      : w.rank === 1 ? '🥇 BEST week of ' + w.year + '!'
+      : ord(w.rank) + ' best week of ' + w.year + ' (out of ' + w.weeks + ')' + (w.rank <= 5 ? ' — top 5!' : ''));
+    el.classList.add('show');
+  }
+
   // Calendar days from today (warehouse time) to a YYYY-MM-DD date.
   function daysUntil(ymd) {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()); // YYYY-MM-DD
@@ -493,8 +524,10 @@
       renderTiles(data);
       renderBulk(data);
       renderUnpickable(data);
+      renderWeek(data);
       renderReleases(data);
       renderLast(data);
+      document.body.classList.toggle('three', !PORTRAIT.matches && document.querySelectorAll('.bulk.show').length >= 3);
       document.body.classList.toggle('ptight', PORTRAIT.matches && document.querySelectorAll('.bulk.show').length >= 2);
       document.body.classList.toggle('tight', !PORTRAIT.matches &&
         document.querySelectorAll('.bulk.show').length + document.querySelectorAll('.releases.show').length >= 2);
@@ -510,6 +543,7 @@
       unpickableSkus: [{ sku: 'FP1697-2', orders: 2 }, { sku: 'FP1027-9', orders: 1 }, { sku: 'LUM030LP7', orders: 1 }],
       d2c: { toShip: 79, shipped: 58 }, b2b: { toShip: 5, shipped: 3 },
       bulk: [{ count: 14, label: 'FP1697-1' }, { count: 6, label: 'FP1027-9' }],
+      weekly: { shipments: 512, items: 2431, rank: 3, weeks: 50, year: 2026 },
       lastPick: { at: new Date(Date.now() - 6 * 60000).toISOString(), tote: 'TOT-7' },
       lastShip: { at: new Date(Date.now() - 2 * 60000).toISOString(), order: '#88752' },
       releases: [
@@ -525,7 +559,7 @@
     if (demo) { data = demoData(); lastOk = Date.now(); lastErr = ''; renderAll(); return; }
     if (!key) { renderAll(); return; }
     try {
-      const res = await fetch(WORKER + '/dashboard/summary?key=' + encodeURIComponent(key), { cache: 'no-store' });
+      const res = await fetch(WORKER + '/dashboard/summary?key=' + encodeURIComponent(key) + (params.get('week') === '1' ? '&week=1' : ''), { cache: 'no-store' });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || ('HTTP ' + res.status));
       data = body; lastOk = Date.now(); lastErr = body.stale ? (body.error || 'stale') : '';

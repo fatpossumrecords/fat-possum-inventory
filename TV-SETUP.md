@@ -127,5 +127,12 @@ shipment today, e.g. "Shipped #88752 at 1:47 PM — 2 min ago". It turns orange
 after 30 minutes with nothing new. Packiyo's API records when items are picked
 and shipped but not by whom, so it can't show a name.
 
+**This-week banner (green, Fridays only):** items picked and shipments since
+Monday 00:00, and where this week ranks among every week of the year by
+shipment count ("3rd best week of 2026"). "Items picked" is the units on this
+week's shipments. Voided shipments don't count. The first Friday of a new year
+may read "ranking…" for a few minutes while it counts the past weeks. To
+preview it any day, add `&week=1` to the TV URL.
+
 **Bulk ship banner:** shows when at least 5 pickable orders (not in a tote yet)
 have exactly the same contents — the kind of batch Packiyo's Bulk Ship can do.

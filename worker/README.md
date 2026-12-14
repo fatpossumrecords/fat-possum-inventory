@@ -64,3 +64,9 @@ npx wrangler deploy
 Then open `https://fatpossumrecords.github.io/fat-possum-inventory/tv.html?key=<that string>`
 once on the TV computer (see `TV-SETUP.md` in the repo root). Change the key
 to cut off a screen.
+
+The Friday "this week" banner keeps each past week's shipment count in the
+`DASH_KV` KV namespace (bound in `wrangler.toml`, key `weeks:YYYY`). On a new
+account create it with `npx wrangler kv namespace create DASH_KV` and put the
+id it prints in `wrangler.toml`. Add `&week=1` to the summary URL (or the TV
+page URL) to see the banner on a day that isn't Friday.
