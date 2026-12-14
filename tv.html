@@ -92,17 +92,21 @@
   .cheer { font-size: 1.4vw; font-weight: 600; color: var(--ink-2); line-height: 1.25; }
 
   /* ── stat tiles ── */
-  .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1vw; }
+  .tiles { display: grid; grid-template-columns: repeat(6, 1fr) 1.5fr; gap: 1vw; }
   .tile {
-    background: var(--panel); border-radius: 1.2vw; padding: 1.6vh 1vw 1.8vh;
+    background: var(--panel); border-radius: 1.2vw; padding: 1.2vh 1vw 1.4vh;
     border-top: .5vw solid var(--c);
     text-align: center;
   }
-  .tile .n { font-size: 5.2vw; font-weight: 900; line-height: 1.05; color: var(--c); }
+  .tile .n { font-size: 4.6vw; font-weight: 900; line-height: 1.05; color: var(--c); }
   .tile .l { font-size: 1.15vw; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--ink); }
   .tile.zero .n { color: var(--track); }
   .tile .sub { font-size: 1.25vw; font-weight: 800; color: var(--ink-2); margin-top: .5vh; }
   .tile .sub b { color: var(--ink); }
+  .tile .orders { font-size: 1.05vw; font-weight: 700; color: var(--ink); line-height: 1.35; margin-top: .6vh;
+                  display: flex; flex-wrap: wrap; justify-content: center; gap: .2vh .8vw; }
+  .tile .orders span { white-space: nowrap; }
+  .tile .orders .more { color: var(--ink-2); }
 
   footer { display: flex; justify-content: space-between; font-size: .9vw; color: var(--ink-2); font-weight: 600; }
   footer .bad { color: var(--red); font-weight: 800; }
@@ -251,6 +255,17 @@
       + '</div>';
   }
 
+  function esc(x) { return String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]); }
+
+  // Oldest backorders first; as many as fit, then "+N more".
+  function backorderList(d) {
+    const nums = d.backorderNumbers || [], total = d.backordered || 0, show = 4;
+    if (!nums.length) return '';
+    const more = total - Math.min(show, nums.length);
+    return '<div class="orders">' + nums.slice(0, show).map(n => '<span>' + esc(n) + '</span>').join('')
+      + (more > 0 ? '<span class="more">+' + more + ' more</span>' : '') + '</div>';
+  }
+
   function renderTiles(d) {
     const upsSplit = 'D2C <b>' + (d.upsD2C || 0) + '</b> &nbsp;·&nbsp; B2B <b>' + (d.upsB2B || 0) + '</b>';
     const tiles = [
@@ -260,6 +275,7 @@
       ['In Totes',      d.inTotes,       'var(--purple)'],
       ['Shipped Today', d.shippedToday,  'var(--green)'],
       ['On Hold',       d.onHold,        'var(--yellow)'],
+      ['Backorders',    d.backordered,   'var(--pink)', backorderList(d)],
     ];
     document.getElementById('tiles').innerHTML = tiles.map(t =>
       '<div class="tile' + (t[1] ? '' : ' zero') + '" style="--c:' + t[2] + '">'
@@ -320,6 +336,7 @@
   // ── data ──
   function demoData() {
     return {
+      backordered: 5, backorderNumbers: ['1449136860', '#87659', '830049475', '149145288', '423764370'],
       toShip: 84, shippedToday: 61, onHold: 53, unpickable: 4, inTotes: 7, ups: 3, upsD2C: 1, upsB2B: 2, international: 6,
       unpickableSkus: [{ sku: 'FP1697-2', orders: 2 }, { sku: 'FP1027-9', orders: 1 }, { sku: 'LUM030LP7', orders: 1 }],
       d2c: { toShip: 79, shipped: 58 }, b2b: { toShip: 5, shipped: 3 },

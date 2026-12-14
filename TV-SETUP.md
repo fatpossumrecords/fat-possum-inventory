@@ -72,16 +72,21 @@ To get out of Chrome kiosk mode: `Alt+F4` (Windows) or `Cmd+Q` (Mac).
 
 | Tile | Counts |
 |---|---|
-| To Ship | Open orders not on any hold (fraud, address, payment, operator, or a hold-until date) |
+| To Ship | Ready to ship and not on any hold — same as Packiyo's "Orders to be Shipped" |
 | UPS | To-ship orders on any UPS method, split into D2C and B2B underneath |
 | International | To-ship orders tagged `international` |
 | In Totes | To-ship orders already sitting in a tote |
 | Shipped Today | Orders fulfilled since midnight Central |
-| On Hold | Open orders on a hold — mostly pre-orders waiting for release |
+| On Hold | Open orders on a hold (fraud, address, payment, operator, or a hold-until date) — mostly pre-orders waiting for release |
+| Backorders | Not on hold but not ready to ship, almost always waiting on stock. Shows the oldest order numbers |
 
-**Can't-be-picked banner (red):** shows when any to-ship order isn't ready to
-pick in Packiyo (backordered, stock not in a pick bin, allocation hold), with
-the SKUs on the most of those orders.
+**Can't-be-picked banner (red):** shows when a ready-to-ship order isn't ready
+to pick in Packiyo (usually stock not in a pick bin), with the SKUs on the most
+of those orders — same count as Packiyo's "Unpickable Orders".
+
+The TV runs up to about 2 minutes behind Packiyo (it refreshes every minute,
+and the Worker reuses its numbers for a minute), so on a busy stretch Shipped
+Today and In Totes can trail Packiyo's dashboard by a few orders.
 
 **D2C / B2B donuts:** shipped today vs. still to ship. An order is B2B when it
 carries the `B2B` tag; everything else is D2C. The countdown is to the deadline in
