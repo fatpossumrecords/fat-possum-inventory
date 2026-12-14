@@ -66,6 +66,23 @@ Options you can add to the URL: `&d2c=12:00&b2b=15:00` (deadlines, 24-hour),
 
 To get out of Chrome kiosk mode: `Alt+F4` (Windows) or `Cmd+Q` (Mac).
 
+## Mounting the TV vertically
+
+The page switches to a tall layout by itself whenever the screen is taller
+than it is wide: goals stacked, tiles three across, releases as a list. The
+TV hangs on its side, but the **picture has to be rotated by whatever drives
+it**, because the TV itself won't rotate the picture:
+
+- **Windows / Mac:** Display settings → Orientation → Portrait (Mac:
+  System Settings → Displays → Rotation 90°). Reliable.
+- **Google TV / Fire TV / Roku:** these streamers always send a landscape
+  picture. In Fully Kiosk try *Settings → Device Management → Screen
+  Orientation → Portrait*; some boxes honor it, many ignore it. If yours
+  ignores it, use a small PC (or an old laptop) instead.
+
+Test before mounting: if the page shows the tall layout with text reading
+the right way up, you're set.
+
 ---
 
 ## What the numbers mean
