@@ -70,7 +70,8 @@ async function invPackiyoFetch(path, opts) {
     const t = await res.text();
     throw new Error('Packiyo ' + res.status + ': ' + t.slice(0, 200));
   }
-  return res.json();
+  const text = await res.text();
+  return text ? JSON.parse(text) : {};
 }
 
 // Next invoice number = highest of: stored counter, and (highest invoice number in the app + 1)
@@ -514,6 +515,7 @@ function invRenderLog(body) {
         return '<tr data-inv-id="' + inv.id + '" style="border-bottom:1px solid var(--border);cursor:pointer;" onclick="invOpenDetail(\'' + inv.id + '\')">'
           + '<td style="padding:10px 16px;font-family:monospace;font-weight:700;color:var(--accent);font-size:13px;">' + invEsc(INV_PREFIX + inv.number) + '</td>'
           + '<td style="padding:10px 16px;font-size:13px;">' + invEsc(inv.billTo.company || inv.billTo.name || '')
+          + (inv.edits && inv.edits.length ? ' <span title="Edited ' + inv.edits.length + ' time' + (inv.edits.length > 1 ? 's' : '') + '" style="background:var(--surface2);color:var(--text-muted);border:1px solid var(--border2);padding:1px 6px;border-radius:8px;font-size:9px;font-weight:700;vertical-align:middle;">EDITED</span>' : '')
           + (inv.billToArtist ? ' <span title="Bill to Artist" style="background:#7c3aed;color:#fff;padding:1px 6px;border-radius:8px;font-size:9px;font-weight:700;vertical-align:middle;">BILL ARTIST</span>' : '') + '</td>'
           + '<td style="padding:10px 16px;font-size:12px;color:var(--text-muted);">' + invDate(inv.createdAt) + '</td>'
           + '<td style="padding:8px 16px;">'
@@ -804,27 +806,45 @@ function invRenderEdit(body) {
     return '<option value="' + m.code + '"' + (inv.shipping.method === m.code ? ' selected' : '') + '>' + invEsc(m.name) + '</option>';
   }).join('');
 
+  // Editing an invoice that's already been sent: lines, prices and invoice-only fields can change;
+  // customer, ship method and payment hold are locked because they aren't sent on to Packiyo
+  const sentEdit = inv.status !== 'draft';
+  const shipped  = invIsShipped(inv);
+  const lockStyle = sentEdit ? 'opacity:0.5;pointer-events:none;' : '';
+
   body.innerHTML = '<div style="padding:24px;max-width:960px;">'
     // Header
-    + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;">'
-    + '<div><h2 style="margin:0;">New Invoice</h2>'
+    + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:' + (sentEdit ? '12px' : '24px') + ';">'
+    + '<div><h2 style="margin:0;">' + (sentEdit ? 'Edit Invoice' : 'New Invoice') + '</h2>'
     + '<div style="font-size:12px;color:var(--text-muted);margin-top:2px;">' + INV_PREFIX + inv.number + '</div></div>'
     + '<div style="display:flex;gap:8px;">'
-    + '<button onclick="invCancelEdit()" class="btn-secondary btn-sm">Cancel</button>'
-    + '<button onclick="invSaveDraft()" class="btn-secondary btn-sm">Save Draft</button>'
-    + '<button onclick="invReview()" style="background:var(--accent);color:#fff;border:none;border-radius:4px;padding:8px 18px;font-size:13px;font-weight:700;cursor:pointer;">Review Invoice &#8594;</button>'
+    + (sentEdit
+      ? '<button onclick="invOpenDetail(\'' + inv.id + '\')" class="btn-secondary btn-sm">Cancel</button>'
+        + '<button onclick="invSaveSentEdit()" style="background:var(--accent);color:#fff;border:none;border-radius:4px;padding:8px 18px;font-size:13px;font-weight:700;cursor:pointer;">Save Changes</button>'
+      : '<button onclick="invCancelEdit()" class="btn-secondary btn-sm">Cancel</button>'
+        + '<button onclick="invSaveDraft()" class="btn-secondary btn-sm">Save Draft</button>'
+        + '<button onclick="invReview()" style="background:var(--accent);color:#fff;border:none;border-radius:4px;padding:8px 18px;font-size:13px;font-weight:700;cursor:pointer;">Review Invoice &#8594;</button>')
     + '</div></div>'
+    + (sentEdit
+      ? '<div style="margin-bottom:20px;padding:10px 14px;border-radius:6px;font-size:12px;border:1px solid ' + (shipped ? '#e67e22' : 'var(--accent)') + ';background:' + (shipped ? 'rgba(230,126,34,0.08)' : 'var(--surface2)') + ';">'
+        + (shipped
+          ? '<strong>Already shipped.</strong> Changes update this invoice only. The Packiyo order is not changed.'
+          : (inv.packiyoOrderId
+            ? '<strong>Not shipped yet.</strong> Quantity, price and line changes will also update Packiyo order ' + invEsc(inv.packiyoOrderNum || inv.packiyoOrderId) + '.'
+            : 'Changes update this invoice.'))
+        + ' Customer, ship method and payment hold can\'t be changed here.</div>'
+      : '')
 
     // Customer search
     + '<div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:20px;margin-bottom:16px;">'
     + '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-muted);letter-spacing:1px;margin-bottom:12px;">Customer</div>'
-    + '<div style="position:relative;margin-bottom:16px;">'
+    + '<div style="position:relative;margin-bottom:16px;' + lockStyle + '">'
     + '<input id="inv-customer-search" type="text" placeholder="Search address book or type customer name..." '
     + 'style="width:100%;padding:10px 14px;font-size:13px;border:1px solid var(--border2);border-radius:6px;background:var(--surface);color:var(--text);" '
     + 'oninput="invSearchCustomers(this.value)" autocomplete="off" />'
     + '<div id="inv-customer-results" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--surface);border:1px solid var(--border2);border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,0.15);z-index:100;max-height:200px;overflow-y:auto;"></div>'
     + '</div>'
-    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;">'
+    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;' + lockStyle + '">'
     + '<div><div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:8px;">BILL TO</div>'
     + invAddrFields('bill', inv.billTo) + '</div>'
     + '<div><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">'
@@ -861,7 +881,7 @@ function invRenderEdit(body) {
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">'
     + '<div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:20px;">'
     + '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-muted);letter-spacing:1px;margin-bottom:12px;">Shipping</div>'
-    + '<div style="margin-bottom:10px;"><label style="font-size:11px;font-weight:600;color:var(--text-muted);display:block;margin-bottom:4px;">Method</label>'
+    + '<div style="margin-bottom:10px;' + lockStyle + '"><label style="font-size:11px;font-weight:600;color:var(--text-muted);display:block;margin-bottom:4px;">Method</label>'
     + '<select id="inv-ship-method" style="width:100%;padding:8px 10px;font-size:13px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--text);">'
     + '<option value="">Select shipping method...</option>' + shipOpts + '</select></div>'
     + '<div><label style="font-size:11px;font-weight:600;color:var(--text-muted);display:block;margin-bottom:4px;">Shipping Cost ($)</label>'
@@ -881,7 +901,7 @@ function invRenderEdit(body) {
     + '<div style="margin-bottom:10px;"><label style="font-size:11px;font-weight:600;color:var(--text-muted);display:block;margin-bottom:4px;">Payment Terms</label>'
     + '<input type="text" id="inv-terms" value="' + invEsc(inv.terms) + '" placeholder="Net 30" '
     + 'style="width:100%;padding:8px 10px;font-size:13px;border:1px solid var(--border2);border-radius:4px;background:var(--surface);color:var(--text);" /></div>'
-    + '<div style="margin-bottom:10px;"><label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;padding:8px 10px;background:' + (inv.paymentHold?'rgba(240,74,74,0.08)':'var(--surface2)') + ';border:1px solid ' + (inv.paymentHold?'var(--red)':'var(--border2)') + ';border-radius:4px;">'
+    + '<div style="margin-bottom:10px;' + lockStyle + '"><label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;padding:8px 10px;background:' + (inv.paymentHold?'rgba(240,74,74,0.08)':'var(--surface2)') + ';border:1px solid ' + (inv.paymentHold?'var(--red)':'var(--border2)') + ';border-radius:4px;">'
     + '<input type="checkbox" id="inv-payment-hold" ' + (inv.paymentHold?'checked':'') + ' onchange="invTogglePaymentHold(this.checked)" style="width:14px;height:14px;cursor:pointer;" />'
     + '<span><strong style="color:' + (inv.paymentHold?'var(--red)':'var(--text)') + ';">Payment Hold</strong> <span style="font-size:11px;color:var(--text-muted);">Order enters Packiyo on hold — not pickable until payment received</span></span>'
     + '</label></div>'
@@ -1430,7 +1450,8 @@ function invRenderDetail(body) {
     + '<div class="no-print" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">'
     + '<button onclick="invSaveAndBack()" class="btn-secondary btn-sm">&#8592; Save &amp; Back</button>'
     + '<div style="display:flex;gap:8px;">'
-    + (isDraft ? '<button onclick="invEditDraft()" class="btn-secondary btn-sm">&#9998; Edit</button>' : '')
+    + (isDraft ? '<button onclick="invEditDraft()" class="btn-secondary btn-sm">&#9998; Edit</button>'
+      : '<button onclick="invEditDraft()" class="btn-secondary btn-sm" title="' + (invIsShipped(inv) ? 'Already shipped: changes update the invoice only' : 'Changes also update the Packiyo order') + '">&#9998; Edit</button>')
     + '<button onclick="invPrint()" class="btn-secondary btn-sm">&#128438; Print / PDF</button>'
     + (isDraft ? '<button onclick="invPushToPackiyo()" style="background:var(--accent);color:#fff;border:none;border-radius:4px;padding:8px 18px;font-size:13px;font-weight:700;cursor:pointer;">&#9654; Send &amp; Push to Packiyo</button>' : '')
     + ((inv.status === 'pending_payment' || inv.status === 'sent') ? '<button onclick="invMarkPaid()" style="background:var(--green);color:#000;border:none;border-radius:4px;padding:8px 18px;font-size:13px;font-weight:700;cursor:pointer;">&#10004; Mark as Paid</button>' : '')
@@ -1441,6 +1462,22 @@ function invRenderDetail(body) {
     + (inv.trackingNumber ? '<span style="font-size:12px;font-family:monospace;background:var(--surface2);padding:6px 12px;border-radius:4px;">&#128230; ' + invEsc(inv.trackingNumber) + '</span>' : '')
     + '<button onclick="invDelete()" style="background:none;border:1px solid var(--red);color:var(--red);border-radius:4px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;">&#128465; Delete</button>'
     + '</div></div>'
+
+    // Edit history (not printed)
+    + ((inv.edits && inv.edits.length)
+      ? '<div class="no-print" style="margin-bottom:16px;max-width:800px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px 16px;">'
+        + '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-muted);letter-spacing:1px;margin-bottom:6px;">Edit history</div>'
+        + inv.edits.slice().reverse().map(function(e) {
+            const when = new Date(e.at).toLocaleString('en-US', { month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' });
+            return '<div style="font-size:12px;padding:6px 0;border-top:1px solid var(--border);">'
+              + '<strong>' + invEsc(e.by ? (e.by.name || e.by.email) : 'unknown') + '</strong> · ' + invEsc(when)
+              + (e.afterShipping ? ' <span style="background:#e67e22;color:#fff;padding:1px 6px;border-radius:8px;font-size:9px;font-weight:700;">AFTER SHIPPING</span>' : '')
+              + (e.packiyoUpdated ? ' <span style="font-size:11px;color:var(--text-muted);">· Packiyo updated</span>' : '')
+              + '<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">' + e.changes.map(function(c) { return invEsc(invDescribeChange(c)); }).join('<br>') + '</div>'
+              + '</div>';
+          }).join('')
+        + '</div>'
+      : '')
 
     // Print area
     + '<div id="inv-print-area" style="background:white;color:#111;border:1px solid var(--border);border-radius:8px;padding:24px 28px;font-family:Arial,sans-serif;font-size:12px;max-width:800px;">'
@@ -1554,6 +1591,106 @@ window.invSaveAndBack = function() {
 
 window.invBackToLog = function() { InvState.draft = null; InvState.view = 'log'; invRender(); };
 window.invEditDraft = function() { InvState.view = 'edit'; invRender(); };
+
+function invIsShipped(inv) {
+  return !!inv.shippedAt || inv.status === 'shipped' || inv.status === 'complete';
+}
+
+// Line changes between the saved invoice and the edited one, keyed by SKU
+function invDiffLines(before, after) {
+  function bySku(items) {
+    const m = {};
+    (items || []).forEach(function(i) {
+      const k = i.sku || i.catalog;
+      if (!m[k]) m[k] = { sku: k, title: i.title, catalog: i.catalog, qty: 0, price: i.price || 0 };
+      m[k].qty += (i.qty || 1);
+    });
+    return m;
+  }
+  const a = bySku(before), b = bySku(after), changes = [];
+  Object.keys(a).concat(Object.keys(b).filter(function(k) { return !a[k]; })).forEach(function(k) {
+    const x = a[k], y = b[k];
+    if (x && y && x.qty === y.qty && x.price === y.price) return;
+    changes.push({ sku: k, title: (y || x).title, catalog: (y || x).catalog,
+      from: x ? { qty: x.qty, price: x.price } : null,
+      to:   y ? { qty: y.qty, price: y.price } : null });
+  });
+  return changes;
+}
+
+function invDescribeChange(c) {
+  if (!c.from) return '+ ' + c.sku + ' ×' + c.to.qty + ' @ ' + invFmt(c.to.price);
+  if (!c.to)   return '− ' + c.sku + ' (removed)';
+  const parts = [];
+  if (c.from.qty !== c.to.qty)     parts.push('qty ' + c.from.qty + ' → ' + c.to.qty);
+  if (c.from.price !== c.to.price) parts.push('price ' + invFmt(c.from.price) + ' → ' + invFmt(c.to.price));
+  return c.sku + ': ' + parts.join(', ');
+}
+
+window.invSaveSentEdit = async function() {
+  invCollectForm();
+  const inv = InvState.draft;
+  if (!inv || InvState._savingEdit) return;
+  const saved = InvState.invoices.find(function(x) { return x.id === inv.id; });
+  if (!saved) { if (window.toast) toast('This invoice is no longer in the log.', 'error'); return; }
+  if (!inv.items.length) { if (window.toast) toast('An invoice needs at least one line. To drop the whole order, delete it instead.', 'error'); return; }
+
+  const changes = invDiffLines(saved.items, inv.items);
+  const shipped = invIsShipped(saved);
+  const toPackiyo = !shipped && !!saved.packiyoOrderId && changes.length > 0;
+  const summary = changes.map(invDescribeChange).join('\n');
+
+  if (changes.length && !confirm('Save these line changes to ' + INV_PREFIX + inv.number + '?\n\n' + summary + '\n\n'
+    + (toPackiyo ? 'Packiyo order ' + (saved.packiyoOrderNum || saved.packiyoOrderId) + ' will be updated too.'
+       : shipped ? 'Already shipped: only the invoice changes, Packiyo is not touched.' : ''))) return;
+
+  InvState._savingEdit = true;
+  try {
+    if (toPackiyo) {
+      // Don't change an order the warehouse has already shipped or cancelled
+      const cur = await invPackiyoFetch('/orders/' + saved.packiyoOrderId);
+      const attrs = (cur.data && cur.data.attributes) || {};
+      if (attrs.fulfilled_at || attrs.cancelled_at) {
+        if (window.toast) toast('Packiyo order is already ' + (attrs.cancelled_at ? 'cancelled' : 'shipped') + ', so it was not changed. Use Sync from Packiyo, then edit again (shipped invoices change on the invoice only).', 'error');
+        return;
+      }
+      // Lines are matched by SKU; quantity 0 removes a line, new SKUs are added
+      await invPackiyoFetch('/orders/' + saved.packiyoOrderId, { method: 'PATCH', body: JSON.stringify({ data: {
+        type: 'orders', id: String(saved.packiyoOrderId),
+        attributes: { order_item_data: changes.map(function(c) {
+          return { sku: c.sku, quantity: c.to ? c.to.qty : 0, price: c.to ? c.to.price : c.from.price, external_id: c.catalog || c.sku };
+        }) },
+      } }) });
+      // Check Packiyo now matches
+      const after = await invPackiyoFetch('/orders/' + saved.packiyoOrderId + '?include=order_items');
+      const pkQty = {};
+      (after.included || []).forEach(function(x) { if (x.type === 'order-items') pkQty[x.attributes.sku] = x.attributes.quantity; });
+      const off = changes.filter(function(c) { return (pkQty[c.sku] || 0) !== (c.to ? c.to.qty : 0); });
+      if (off.length) throw new Error('Packiyo didn\'t take the change for ' + off.map(function(c) { return c.sku; }).join(', ') + '. The invoice was not changed; check the order in Packiyo.');
+    }
+
+    if (changes.length) {
+      inv.edits = (saved.edits || []).concat([{
+        at: new Date().toISOString(),
+        by: (typeof State !== 'undefined' && State.user) ? { name: State.user.name, email: State.user.email } : null,
+        afterShipping: shipped,
+        packiyoUpdated: toPackiyo,
+        changes: changes,
+      }]);
+    }
+    const idx = InvState.invoices.findIndex(function(x) { return x.id === inv.id; });
+    InvState.invoices[idx] = JSON.parse(JSON.stringify(inv));
+    invSaveLocal();
+    invSave();
+    if (window.toast) toast(INV_PREFIX + inv.number + ' updated' + (toPackiyo ? ' in the app and in Packiyo.' : '.'), 'success');
+    invOpenDetail(inv.id);
+  } catch(e) {
+    console.error('Invoice edit failed:', e);
+    if (window.toast) toast('Edit not saved: ' + e.message, 'error');
+  } finally {
+    InvState._savingEdit = false;
+  }
+};
 
 // ── PUSH TO PACKIYO ───────────────────────────────────────────
 window.invPushToPackiyo = function() {
