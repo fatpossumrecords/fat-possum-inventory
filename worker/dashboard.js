@@ -44,12 +44,15 @@ export async function handleDashboard(request, url, env, corsHeaders, readGistFi
   if (!env.DASHBOARD_KEY) return json({ error: 'Dashboard is not set up (no DASHBOARD_KEY secret)' }, 503);
   if (url.searchParams.get('key') !== env.DASHBOARD_KEY) return json({ error: 'Bad dashboard key' }, 401);
 
-  if (_cache && Date.now() - _cache.at < CACHE_MS) return json(_cache.body);
+  // Friday "this week" banner data; ?week=1 forces it on other days (for testing).
+  const weekly = (isFridayCT() || url.searchParams.get('week') === '1') ? await loadWeekly(env) : null;
+
+  if (_cache && Date.now() - _cache.at < CACHE_MS) return json({ ..._cache.body, weekly });
 
   try {
     const body = await buildSummary(env, readGistFile);
     _cache = { at: Date.now(), body };
-    return json(body);
+    return json({ ...body, weekly });
   } catch (e) {
     // Serve the last good numbers rather than a blank TV if Packiyo hiccups.
     if (_cache) return json({ ..._cache.body, stale: true, error: e.message });
@@ -89,7 +92,7 @@ async function fetchAll(endpoint, env) {
 async function buildSummary(env, readGistFile) {
   const dayStart = startOfTodayISO();
   const [open, shipped, campaigns, lastPick] = await Promise.all([
-    fetchAll('/orders?include=order_items,shipping_method&filter[fulfilled]=false', env),
+    fetchAll('/orders?include=order_items,shipping_method&filter[fulfilled]=false&filter[cancelled]=false', env),
     fetchAll('/orders?filter[fulfilled]=true&filter[fulfilled_at_min]=' + encodeURIComponent(dayStart), env),
     loadActiveCampaigns(env, readGistFile),
     loadLastPick(env),
@@ -200,6 +203,85 @@ async function buildSummary(env, readGistFile) {
     releases,
     lastPick,   // { at, tote } or null
     lastShip,   // { at, order } or null; today only
+  };
+}
+
+// ── THIS WEEK (Fridays) ─────────────────────────────────────
+// Weeks run Monday 00:00 to Monday 00:00 Central. "Items" is the units on this
+// week's shipments (every item shipped was picked). Rank compares this week so
+// far against every week of the year by shipment count, so a strong Friday
+// morning can already rank. Voided shipments don't count.
+const WEEKLY_CACHE_MS = 5 * 60 * 1000;
+let _weekly = null;            // { at, body }
+// Past weeks' shipment counts don't change, so they're kept in KV (DASH_KV,
+// key weeks:YYYY) as { 'YYYY-MM-DD' week start: shipments }. Cloudflare allows
+// 50 outbound requests per call, so missing weeks are looked up a batch per
+// refresh; the rank appears once all are in (a few minutes, once a year).
+const WEEK_LOOKUPS_PER_CALL = 15;
+
+async function loadWeekly(env) {
+  if (_weekly && Date.now() - _weekly.at < WEEKLY_CACHE_MS) return _weekly.body;
+  try {
+    const body = await buildWeekly(env);
+    // Until the rank is ready, keep filling on every refresh instead of caching.
+    _weekly = { at: body.rank == null ? 0 : Date.now(), body };
+    return body;
+  } catch (e) {
+    return _weekly ? _weekly.body : null;   // never sink the main numbers over this
+  }
+}
+
+async function buildWeekly(env) {
+  const t = todayCT();
+  const today = new Date(Date.UTC(t.y, t.m - 1, t.d));
+  const dow = (today.getUTCDay() + 6) % 7;                        // Mon = 0
+  const mon = new Date(today.getTime() - dow * 86400000);
+  const weekStart = midnightCT(mon.getUTCFullYear(), mon.getUTCMonth() + 1, mon.getUTCDate());
+
+  // This week: every shipment with its items.
+  const cur = await fetchAll('/shipments?filter[voided]=false&include=shipment_items&filter[created_at_min]='
+    + encodeURIComponent(weekStart.toISOString()), env);
+  const shipments = cur.data.length;
+  const items = cur.included
+    .filter(i => i.type === 'shipment-items')
+    .reduce((n, i) => n + (parseInt(i.attributes && i.attributes.quantity) || 0), 0);
+
+  // Earlier weeks of this year: shipment counts only (one tiny request each, cached).
+  const weeks = [];   // [startDate, endDate) as UTC-midnight dates of calendar days
+  let start = new Date(Date.UTC(t.y, 0, 1));
+  while (start < mon) {
+    const sDow = (start.getUTCDay() + 6) % 7;
+    const next = new Date(start.getTime() + (7 - sDow) * 86400000);   // following Monday
+    weeks.push([start, next > mon ? mon : next]);
+    start = next;
+  }
+  const ct = d => midnightCT(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()).toISOString();
+  const keyOf = d => d.toISOString().slice(0, 10);
+  const kvKey = 'weeks:' + t.y;
+  const _pastWeekCounts = (env.DASH_KV && await env.DASH_KV.get(kvKey, 'json')) || {};
+  const missing = weeks.filter(([s]) => !(keyOf(s) in _pastWeekCounts)).slice(0, WEEK_LOOKUPS_PER_CALL);
+  for (let i = 0; i < missing.length; i += 5) {
+    await Promise.all(missing.slice(i, i + 5).map(async ([s, e]) => {
+      const r = await packiyoGet('/shipments?page[size]=1&filter[voided]=false'
+        + '&filter[created_at_min]=' + encodeURIComponent(ct(s))
+        + '&filter[created_at_max]=' + encodeURIComponent(ct(e)), env);
+      const m = (r.meta && (r.meta.page || r.meta)) || {};
+      _pastWeekCounts[keyOf(s)] = parseInt(m.total) || 0;
+    }));
+  }
+  if (missing.length && env.DASH_KV) await env.DASH_KV.put(kvKey, JSON.stringify(_pastWeekCounts));
+  const ready = weeks.every(([s]) => keyOf(s) in _pastWeekCounts);
+  const past = weeks.map(([s]) => _pastWeekCounts[keyOf(s)] || 0);
+  const best = past.length ? Math.max(...past) : 0;
+
+  return {
+    weekStart: weekStart.toISOString(),
+    shipments,
+    items,
+    rank: ready ? 1 + past.filter(n => n > shipments).length : null,   // null while still counting
+    weeks: past.length + 1,
+    year: t.y,
+    bestWeek: best,
   };
 }
 
@@ -316,5 +398,25 @@ function startOfTodayISO() {
   const offsetMs = asIfUTC - Math.floor(now.getTime() / 1000) * 1000;
   return new Date(Date.UTC(+parts.year, +parts.month - 1, +parts.day) - offsetMs).toISOString();
 }
+
+// Midnight Central on a given calendar date, as a UTC instant (DST-aware).
+function midnightCT(y, m, d) {
+  const probe = new Date(Date.UTC(y, m - 1, d, 12));
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(probe).map(x => [x.type, x.value]));
+  const offsetMs = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - probe.getTime();
+  return new Date(Date.UTC(y, m - 1, d) - offsetMs);
+}
+
+function todayCT() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short',
+  }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  return { y: +p.year, m: +p.month, d: +p.day, weekday: p.weekday };
+}
+
+function isFridayCT() { return todayCT().weekday === 'Fri'; }
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }

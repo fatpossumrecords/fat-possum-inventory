@@ -1,3 +1,8 @@
 name = "fp-gist-proxy"
 main = "fp-gist-proxy.js"
 compatibility_date = "2024-01-01"
+
+# Dashboard: remembers past weeks' shipment counts for the Friday rank.
+[[kv_namespaces]]
+binding = "DASH_KV"
+id = "87399358e9b144c08b75ebfd6599a150"
