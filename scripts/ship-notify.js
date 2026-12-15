@@ -233,40 +233,54 @@ function buildPackingSlipPDF(inv, tracking) {
     // ── Table ──────────────────────────────────────────────────
     const tableY = infoY + 62;
     const cols   = [
-      { label: 'Artist / Title',    x: 50,  w: 170 },
-      { label: 'Catalog #',         x: 225, w: 75  },
-      { label: 'UPC',               x: 305, w: 90  },
-      { label: 'Format',            x: 400, w: 65  },
-      { label: 'Qty',               x: 470, w: 40  },
+      { label: 'Artist / Title',    x: 50,  w: 230 },
+      { label: 'Catalog #',         x: 280, w: 70  },
+      { label: 'UPC',               x: 350, w: 85  },
+      { label: 'Format',            x: 435, w: 85  },
+      { label: 'Qty',               x: 520, w: 42  },
     ];
+    const PAD = 5;           // space above and below text in each row
+    const pageBottom = doc.page.height - 80; // leave room for the footer
 
-    // Header row
-    doc.rect(50, tableY, W, 18).fill('#f3f3f3');
-    cols.forEach(col => {
-      doc.fontSize(8).fillColor(G).font('Helvetica-Bold')
-         .text(col.label, col.x + 3, tableY + 5, { width: col.w - 6 });
-    });
+    function drawHeader(y) {
+      doc.rect(50, y, W, 18).fill('#f3f3f3');
+      cols.forEach(col => {
+        doc.fontSize(8).fillColor(G).font('Helvetica-Bold')
+           .text(col.label, col.x + 3, y + 5, { width: col.w - 6, lineBreak: false });
+      });
+      return y + 20;
+    }
 
-    // Item rows
-    let rowY = tableY + 20;
+    // Item rows: each row is as tall as its longest wrapped cell, so nothing overlaps
+    let rowY = drawHeader(tableY);
     const items = inv.items || [];
     items.forEach((item, idx) => {
-      if (idx % 2 === 1) doc.rect(50, rowY, W, 17).fill('#fafafa');
       const artistTitle = [item.artist, item.title].filter(Boolean).join(' — ') || item.description || '';
       const upc = (item.upc || '').replace(/\D/g,'').padStart(12,'0');
-      const rowData = [
-        { x: cols[0].x, w: cols[0].w, val: artistTitle },
-        { x: cols[1].x, w: cols[1].w, val: item.catalog || item.sku || '' },
-        { x: cols[2].x, w: cols[2].w, val: upc },
-        { x: cols[3].x, w: cols[3].w, val: item.format || '' },
-        { x: cols[4].x, w: cols[4].w, val: String(item.qty || item.quantity || 1) },
+      const vals = [
+        artistTitle,
+        item.catalog || item.sku || '',
+        upc,
+        item.format || '',
+        String(item.qty || item.quantity || 1),
       ];
-      rowData.forEach(cell => {
+      doc.fontSize(8).font('Helvetica');
+      const textH = Math.max(...vals.map((v, i) => doc.heightOfString(v, { width: cols[i].w - 6 })));
+      const rowH  = Math.ceil(textH) + PAD * 2;
+
+      if (rowY + rowH > pageBottom) {
+        doc.addPage();
+        rowY = drawHeader(50);
+      }
+      if (idx % 2 === 1) doc.rect(50, rowY, W, rowH).fill('#fafafa');
+      vals.forEach((v, i) => {
         doc.fontSize(8).fillColor(BK).font('Helvetica')
-           .text(cell.val, cell.x + 3, rowY + 4, { width: cell.w - 6, lineBreak: false });
+           .text(v, cols[i].x + 3, rowY + PAD, { width: cols[i].w - 6 });
       });
-      rowY += 17;
+      rowY += rowH;
     });
+
+    if (rowY + 30 > pageBottom) { doc.addPage(); rowY = 50; }
 
     // Bottom rule
     doc.moveTo(50, rowY + 4).lineTo(50 + W, rowY + 4).strokeColor('#dddddd').lineWidth(1).stroke();
