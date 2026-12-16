@@ -114,6 +114,14 @@ Central time. "Next goal" breaks what's left into the coming half hour: the
 orders left × (minutes to the next :00 or :30 ÷ minutes to the deadline),
 i.e. the share you'd need to ship by then at an even pace.
 
+**Goal met:** when the D2C or B2B queue reaches 0 before its deadline, that
+goal is marked met for the rest of the day ("✅ Met at 11:42 AM", a check in the
+donut, green border), even if more orders arrive later. Orders that come in
+after that show in a blue box, "🆕 3 new since 11:42 — Ship when you're free",
+which starts pulsing once it has been there an hour. The TV remembers this
+across reloads and reboots; it resets at midnight. A goal that isn't met by the
+deadline works as before (red "Past goal").
+
 **Pre-order releases strip:** the next 4 active campaigns from the inventory
 app's Pre-Orders page, soonest first, with how many held orders and units are
 waiting on each (counted live from Packiyo the same way the Pre-Orders page
