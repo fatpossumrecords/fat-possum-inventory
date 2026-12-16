@@ -421,8 +421,8 @@
   function esc(x) { return String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]); }
 
   // Oldest backorders first; as many as fit, then "+N more".
-  function backorderList(d) {
-    const nums = d.backorderNumbers || [], total = d.backordered || 0, show = PORTRAIT.matches ? 10 : 4;
+  function orderList(nums, total, show) {
+    nums = nums || []; total = total || 0;
     if (!nums.length) return '';
     const more = total - Math.min(show, nums.length);
     return '<div class="orders">' + nums.slice(0, show).map(n => '<span>' + esc(n) + '</span>').join('')
@@ -430,6 +430,8 @@
   }
 
   function renderTiles(d) {
+    // Order numbers shown on a list tile; fewer when two list tiles share the row.
+    const show = PORTRAIT.matches ? 10 : (d.otherHolds && d.backordered ? 3 : 4);
     const upsSplit = 'D2C <b>' + (d.upsD2C || 0) + '</b> &nbsp;·&nbsp; B2B <b>' + (d.upsB2B || 0) + '</b>';
     const tiles = [
       ['To Ship',       d.toShip,        'var(--blue)'],
@@ -437,8 +439,11 @@
       ['International', d.international, 'var(--teal)'],
       ['In Totes',      d.inTotes,       'var(--purple)'],
       ['Shipped Today', d.shippedToday,  'var(--green)', null, 'keep'],
-      ['On Hold',       d.onHold,        'var(--yellow)'],
-      ['Backorders',    d.backordered,   'var(--pink)', backorderList(d), 'wide'],
+      ...(d.preorderHeld == null
+        ? [['On Hold',    d.onHold,        'var(--yellow)']]
+        : [['Pre-orders', d.preorderHeld,  'var(--yellow)'],
+           ['Other Holds', d.otherHolds,   'var(--red)', orderList(d.otherHoldNumbers, d.otherHolds, show), 'wide']]),
+      ['Backorders',    d.backordered,   'var(--pink)', orderList(d.backorderNumbers, d.backordered, show), 'wide'],
     ];
     // A tile at 0 drops off the screen; Shipped Today always stays.
     document.getElementById('tiles').innerHTML = tiles.filter(t => t[1] !== 0 || t[4] === 'keep').map(t =>
@@ -578,6 +583,7 @@
   // ── data ──
   function demoData() {
     return {
+      preorderHeld: 47, otherHolds: 6, otherHoldNumbers: ['#88102', '1449201733', '#88311', '830051207', '#88420', '149150112'],
       backordered: 5, backorderNumbers: ['1449136860', '#87659', '830049475', '149145288', '423764370'],
       toShip: 84, shippedToday: 61, onHold: 53, unpickable: 4, inTotes: 7, ups: 3, upsD2C: 1, upsB2B: 2, international: 6,
       unpickableSkus: [{ sku: 'FP1697-2', orders: 2 }, { sku: 'FP1027-9', orders: 1 }, { sku: 'LUM030LP7', orders: 1 }],
