@@ -103,10 +103,17 @@
   .countdown { font-size: 2.4vw; font-weight: 800; }
   .motivator { font-size: 1.7vw; font-weight: 800; line-height: 1.2; }
   body.tight .cheer { display: none; }
+  .newbox { align-self: flex-start; max-width: 100%; background: rgba(61,184,255,.16); border: .25vw solid var(--blue); color: var(--blue); border-radius: 1vw;
+    padding: 1vh 1.2vw; font-size: 2.1vw; font-weight: 900; line-height: 1.15; }
+  .newbox small { display: block; font-size: 1.3vw; font-weight: 700; color: var(--ink-2); margin-top: .3vh; }
+  .newbox.nudge { animation: pulse-blue 2.4s ease-in-out infinite; }
+  @keyframes pulse-blue { 0%,100% { box-shadow: 0 0 0 0 rgba(61,184,255,.6); } 50% { box-shadow: 0 0 0 1vw rgba(61,184,255,0); } }
   body.tight .goal-body { gap: .6vh; }
   body.tight .goal-title { font-size: 2.6vw; }
   body.tight .goal-nums b { font-size: 3.4vw; }
   body.tight .countdown { font-size: 2vw; }
+  body.tight .newbox { font-size: 1.8vw; padding: .5vh 1vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.tight .newbox small { display: none; }
   .cheer { font-size: 1.4vw; font-weight: 600; color: var(--ink-2); line-height: 1.25; }
 
   /* ── pre-order release strip ── */
@@ -189,6 +196,8 @@
     .goal-nums b { font-size: 6.4vw; line-height: 1; }
     .countdown { font-size: 4.2vw; }
     .motivator { font-size: 2.9vw; }
+    .newbox { font-size: 3.6vw; padding: .6vh 2.4vw; border-width: .5vw; border-radius: 2vw; }
+    .newbox small { font-size: 2.4vw; }
     .cheer { display: none; }   /* the motivator line above it is enough here */
 
     .releases { gap: .8vh; }
@@ -335,14 +344,43 @@
     'One more cart, one step closer!',
   ];
 
+  // Per-day memory of when each goal was met, kept across reloads and reboots.
+  let goalMem = null;
+  function goalMemory(id) {
+    const p = nowParts(), day = p.month + ' ' + p.day;
+    if (!goalMem) { try { goalMem = JSON.parse(localStorage.getItem('fp_tv_goals') || 'null'); } catch (e) {} }
+    if (!goalMem || goalMem.day !== day) { goalMem = { day }; saveGoalMemory(); }
+    return goalMem[id] || (goalMem[id] = { metAt: null, newSince: 0 });
+  }
+  function saveGoalMemory() { try { localStorage.setItem('fp_tv_goals', JSON.stringify(goalMem)); } catch (e) {} }
+
   function renderGoal(id, seg, g) {
     const el = document.getElementById('goal-' + id);
     const shipped = seg.shipped || 0, left = seg.toShip || 0, total = shipped + left;
     const pct = total ? shipped / total : 1;
     const now = minutesNow(), due = parseHM(g.due), minsLeft = due - now;
 
-    let state, color, countdown, msg;
-    if (left === 0) {
+    // Once the queue empties before the deadline the goal stays met for the day;
+    // orders that land afterwards get their own blue box instead of undoing it.
+    const mem = goalMemory(id);
+    if (left === 0 && shipped > 0 && minsLeft > 0 && mem.metAt == null) { mem.metAt = Math.floor(now); saveGoalMemory(); }
+    if (mem.metAt != null) {
+      if (left > 0 && !mem.newSince) { mem.newSince = Date.now(); saveGoalMemory(); }
+      if (left === 0 && mem.newSince) { mem.newSince = 0; saveGoalMemory(); }
+    }
+
+    let state, color, countdown, msg, newBox = '';
+    if (mem.metAt != null) {
+      state = 'done'; color = 'var(--green)';
+      countdown = '✅ Met at ' + fmtHM(mem.metAt);
+      if (left === 0) msg = 'Great work, team! 🎉';
+      else {
+        const waited = (Date.now() - mem.newSince) / 60000;
+        msg = '';
+        newBox = '<div class="newbox' + (waited >= 60 ? ' nudge' : '') + '">🆕 ' + left + ' new since ' + fmtHM(mem.metAt).replace(/ [AP]M$/, '')
+          + '<small>Ship when you’re free</small></div>';
+      }
+    } else if (left === 0) {
       state = 'done'; color = 'var(--green)';
       countdown = shipped ? '✅ All ' + g.label + ' orders shipped!' : '✅ No ' + g.label + ' orders waiting';
       msg = shipped ? 'Great work, team! 🎉' : 'Nothing in the queue right now.';
@@ -368,13 +406,15 @@
     el.className = 'goal ' + state;
     el.innerHTML =
       '<div class="donut">' + donut(pct, color)
-      + '<div class="center"><div class="pct">' + Math.round(pct * 100) + '%</div><div class="pct-label">done</div></div></div>'
+      + '<div class="center">' + (mem.metAt != null
+          ? '<div class="pct" style="color:var(--green)">✓</div><div class="pct-label">goal met</div>'
+          : '<div class="pct">' + Math.round(pct * 100) + '%</div><div class="pct-label">done</div>') + '</div></div>'
       + '<div class="goal-body">'
       + '<div class="goal-title">' + g.label + ' <span>by ' + fmtHM(due) + '</span></div>'
       + '<div class="goal-nums"><div>Shipped<b style="color:var(--green)">' + shipped + '</b></div>'
-      + '<div>Left<b>' + left + '</b></div></div>'
+      + (newBox ? '' : '<div>Left<b>' + left + '</b></div>') + '</div>'
       + '<div class="countdown" style="color:' + color + '">' + countdown + '</div>'
-      + '<div class="motivator">' + msg + '</div>'
+      + (newBox || '<div class="motivator">' + msg + '</div>')
       + '</div>';
   }
 
