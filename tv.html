@@ -442,7 +442,7 @@
       ...(d.preorderHeld == null
         ? [['On Hold',    d.onHold,        'var(--yellow)']]
         : [['Pre-orders', d.preorderHeld,  'var(--yellow)'],
-           ['Other Holds', d.otherHolds,   'var(--red)', orderList(d.otherHoldNumbers, d.otherHolds, show), 'wide']]),
+           ['On Hold',    d.otherHolds,   'var(--red)', orderList(d.otherHoldNumbers, d.otherHolds, show), 'wide']]),
       ['Backorders',    d.backordered,   'var(--pink)', orderList(d.backorderNumbers, d.backordered, show), 'wide'],
     ];
     // A tile at 0 drops off the screen; Shipped Today always stays.
