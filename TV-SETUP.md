@@ -95,7 +95,7 @@ the right way up, you're set.
 | In Totes | To-ship orders already sitting in a tote |
 | Shipped Today | Orders fulfilled since midnight Central |
 | Pre-orders | Held orders with a SKU from an active campaign on the Pre-Orders page |
-| Other Holds | Every other held order (fraud, address, payment, operator, or a pre-order with no active campaign). Shows the oldest order numbers |
+| On Hold | Every other held order (fraud, address, payment, operator, or a pre-order with no active campaign). Shows the oldest order numbers |
 | Backorders | Not on hold but not ready to ship, almost always waiting on stock. Shows the oldest order numbers |
 
 A tile at 0 drops off the screen and the others widen to fill the row.
