@@ -102,7 +102,7 @@ async function buildSummary(env, readGistFile) {
   for (const inc of open.included) if (inc.type === 'order-items') itemsById[inc.id] = inc.attributes || {};
 
   const c = {
-    toShip: 0, onHold: 0, unpickable: 0, inTotes: 0, international: 0, backordered: 0,
+    toShip: 0, onHold: 0, preorderHeld: 0, unpickable: 0, inTotes: 0, international: 0, backordered: 0,
     ups: { d2c: 0, b2b: 0 },
     d2c: { toShip: 0, shipped: 0 },
     b2b: { toShip: 0, shipped: 0 },
@@ -110,6 +110,7 @@ async function buildSummary(env, readGistFile) {
   const bulkGroups = {};      // contents key -> { count, label }
   const unpickableSkus = {};  // sku -> number of unpickable orders it's on
   const backorders = [];      // { number, ordered_at } for not-held orders that aren't ready to ship
+  const otherHolds = [];      // { number, ordered_at } for held orders that aren't campaign pre-orders
 
   const linesOf = o => ((o.relationships && o.relationships.order_items && o.relationships.order_items.data) || [])
     .map(r => itemsById[r.id]).filter(Boolean)
@@ -124,7 +125,10 @@ async function buildSummary(env, readGistFile) {
 
     if (isHeld(a)) {
       c.onHold++;
-      countForCampaigns(campaigns, a, linesOf(o));
+      // Held orders matching an active pre-order campaign are pre-orders;
+      // every other hold (fraud, address, payment, operator) is listed by number.
+      if (countForCampaigns(campaigns, a, linesOf(o))) c.preorderHeld++;
+      else otherHolds.push({ number: String(a.number || o.id), at: a.ordered_at || '' });
       continue;
     }
 
@@ -186,6 +190,9 @@ async function buildSummary(env, readGistFile) {
     toShip: c.toShip,
     shippedToday: c.d2c.shipped + c.b2b.shipped,
     onHold: c.onHold,
+    preorderHeld: c.preorderHeld,
+    otherHolds: otherHolds.length,
+    otherHoldNumbers: otherHolds.sort((x, y) => x.at.localeCompare(y.at)).map(b => b.number).slice(0, 20),
     unpickable: c.unpickable,
     backordered: c.backordered,
     backorderNumbers: backorders.sort((x, y) => x.at.localeCompare(y.at)).map(b => b.number).slice(0, 20),
@@ -331,13 +338,16 @@ async function loadActiveCampaigns(env, readGistFile) {
   }
 }
 
+// Returns true when the order is a pre-order for at least one active campaign.
 function countForCampaigns(campaigns, a, lines) {
-  if (!campaigns.length) return;
-  if (!(truthy(a.operator_hold) || a.hold_until)) return; // pre-orders are held one of these two ways
+  if (!campaigns.length) return false;
+  if (!(truthy(a.operator_hold) || a.hold_until)) return false; // pre-orders are held one of these two ways
+  let matched = false;
   for (const cp of campaigns) {
     const units = lines.filter(l => cp.skus.has(l.sku.toLowerCase())).reduce((n, l) => n + l.qty, 0);
-    if (units) { cp.orders++; cp.units += units; }
+    if (units) { cp.orders++; cp.units += units; matched = true; }
   }
+  return matched;
 }
 
 // ── ORDER TESTS ─────────────────────────────────────────────
