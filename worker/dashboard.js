@@ -104,8 +104,10 @@ async function buildSummary(env, readGistFile) {
   const c = {
     toShip: 0, onHold: 0, preorderHeld: 0, unpickable: 0, inTotes: 0, international: 0, backordered: 0,
     ups: { d2c: 0, b2b: 0 },
-    d2c: { toShip: 0, shipped: 0 },
-    b2b: { toShip: 0, shipped: 0 },
+    // arrivals: when each waiting order reached Packiyo, so the TV can tell
+    // orders due by the goal time from ones that came in after it.
+    d2c: { toShip: 0, shipped: 0, arrivals: [] },
+    b2b: { toShip: 0, shipped: 0, arrivals: [] },
   };
   const bulkGroups = {};      // contents key -> { count, label }
   const unpickableSkus = {};  // sku -> number of unpickable orders it's on
@@ -142,6 +144,7 @@ async function buildSummary(env, readGistFile) {
 
     c.toShip++;
     c[seg].toShip++;
+    if (a.created_at) c[seg].arrivals.push(a.created_at);
     if (!truthy(a.ready_to_pick)) {
       c.unpickable++;
       for (const sku of new Set(linesOf(o).map(l => l.sku))) unpickableSkus[sku] = (unpickableSkus[sku] || 0) + 1;
