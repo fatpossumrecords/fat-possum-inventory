@@ -106,6 +106,9 @@
   .newbox { align-self: flex-start; max-width: 100%; background: rgba(61,184,255,.16); border: .25vw solid var(--blue); color: var(--blue); border-radius: 1vw;
     padding: 1vh 1.2vw; font-size: 2.1vw; font-weight: 900; line-height: 1.15; }
   .newbox small { display: block; font-size: 1.3vw; font-weight: 700; color: var(--ink-2); margin-top: .3vh; }
+  .newnum { display: none; }
+  body.ptight .newnum { display: block; }   /* tall screen, crowded: the box won't fit, so New sits with the numbers */
+  body.ptight .newbox { display: none; }
   .newbox.nudge { animation: pulse-blue 2.4s ease-in-out infinite; }
   @keyframes pulse-blue { 0%,100% { box-shadow: 0 0 0 0 rgba(61,184,255,.6); } 50% { box-shadow: 0 0 0 1vw rgba(61,184,255,0); } }
   body.tight .goal-body { gap: .6vh; }
@@ -369,16 +372,36 @@
       if (left === 0 && mem.newSince) { mem.newSince = 0; saveGoalMemory(); }
     }
 
-    let state, color, countdown, msg, newBox = '';
+    // The blue box: orders that arrived after the goal was met or after the
+    // deadline. It pulses once the box has had orders for an hour.
+    const hm = m => fmtHM(m).replace(/ [AP]M$/, '');
+    const box = (n, sinceMins, waitedMins) => '<div class="newbox' + (waitedMins >= 60 ? ' nudge' : '') + '">🆕 '
+      + n + ' new since ' + hm(sinceMins) + '<small>Ship when you’re free</small></div>';
+
+    // After the deadline, only orders that reached Packiyo before it count
+    // against the goal; later arrivals go in the blue box.
+    const arrivals = Array.isArray(seg.arrivals) ? seg.arrivals.map(Date.parse).filter(t => !isNaN(t)) : null;
+    const dueMs = Date.now() - (now - due) * 60000;
+    const fresh = minsLeft <= 0 && arrivals ? arrivals.filter(t => t >= dueMs) : [];
+    const lateLeft = left - fresh.length;
+
+    let state, color, countdown, msg, newBox = '', newCount = 0, leftShown = left, check = null;
     if (mem.metAt != null) {
-      state = 'done'; color = 'var(--green)';
+      state = 'done'; color = 'var(--green)'; check = 'goal met';
       countdown = '✅ Met at ' + fmtHM(mem.metAt);
       if (left === 0) msg = 'Great work, team! 🎉';
-      else {
-        const waited = (Date.now() - mem.newSince) / 60000;
+      else { msg = ''; newCount = left; newBox = box(left, mem.metAt, (Date.now() - mem.newSince) / 60000); }
+    } else if (left > 0 && fresh.length) {
+      newCount = fresh.length;
+      newBox = box(fresh.length, due, (Date.now() - Math.min(...fresh)) / 60000);
+      if (lateLeft > 0) {
+        state = 'late'; color = 'var(--red)'; leftShown = lateLeft;
+        countdown = '⏰ Past goal';
+        msg = '';   // Left already shows what's still due; the blue box needs the room
+      } else {
+        state = 'done'; color = 'var(--green)'; check = hm(due) + ' done';
+        countdown = '✅ ' + hm(due) + ' orders done';
         msg = '';
-        newBox = '<div class="newbox' + (waited >= 60 ? ' nudge' : '') + '">🆕 ' + left + ' new since ' + fmtHM(mem.metAt).replace(/ [AP]M$/, '')
-          + '<small>Ship when you’re free</small></div>';
       }
     } else if (left === 0) {
       state = 'done'; color = 'var(--green)';
@@ -406,15 +429,17 @@
     el.className = 'goal ' + state;
     el.innerHTML =
       '<div class="donut">' + donut(pct, color)
-      + '<div class="center">' + (mem.metAt != null
-          ? '<div class="pct" style="color:var(--green)">✓</div><div class="pct-label">goal met</div>'
+      + '<div class="center">' + (check
+          ? '<div class="pct" style="color:var(--green)">✓</div><div class="pct-label">' + check + '</div>'
           : '<div class="pct">' + Math.round(pct * 100) + '%</div><div class="pct-label">done</div>') + '</div></div>'
       + '<div class="goal-body">'
       + '<div class="goal-title">' + g.label + ' <span>by ' + fmtHM(due) + '</span></div>'
       + '<div class="goal-nums"><div>Shipped<b style="color:var(--green)">' + shipped + '</b></div>'
-      + (newBox ? '' : '<div>Left<b>' + left + '</b></div>') + '</div>'
+      + (state === 'done' && newBox ? '' : '<div>Left<b>' + leftShown + '</b></div>')
+      + (newCount ? '<div class="newnum">New<b style="color:var(--blue)">' + newCount + '</b></div>' : '') + '</div>'
       + '<div class="countdown" style="color:' + color + '">' + countdown + '</div>'
-      + (newBox || '<div class="motivator">' + msg + '</div>')
+      + (msg ? '<div class="motivator">' + msg + '</div>' : '')
+      + newBox
       + '</div>';
   }
 
@@ -587,7 +612,8 @@
       backordered: 5, backorderNumbers: ['1449136860', '#87659', '830049475', '149145288', '423764370'],
       toShip: 84, shippedToday: 61, onHold: 53, unpickable: 4, inTotes: 7, ups: 3, upsD2C: 1, upsB2B: 2, international: 6,
       unpickableSkus: [{ sku: 'FP1697-2', orders: 2 }, { sku: 'FP1027-9', orders: 1 }, { sku: 'LUM030LP7', orders: 1 }],
-      d2c: { toShip: 79, shipped: 58 }, b2b: { toShip: 5, shipped: 3 },
+      d2c: { toShip: 79, shipped: 58, arrivals: Array.from({ length: 79 }, (_, i) => new Date(Date.now() - (i < 3 ? 8 * 3600e3 : 70 * 60e3)).toISOString()) },
+      b2b: { toShip: 5, shipped: 3, arrivals: Array.from({ length: 5 }, () => new Date(Date.now() - 4 * 60e3).toISOString()) },
       bulk: [{ count: 14, label: 'FP1697-1' }, { count: 6, label: 'FP1027-9' }],
       weekly: { shipments: 512, items: 2431, rank: 3, weeks: 50, year: 2026 },
       lastPick: { at: new Date(Date.now() - 6 * 60000).toISOString(), tote: 'TOT-7' },

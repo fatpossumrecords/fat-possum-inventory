@@ -120,8 +120,14 @@ goal is marked met for the rest of the day ("✅ Met at 11:42 AM", a check in th
 donut, green border), even if more orders arrive later. Orders that come in
 after that show in a blue box, "🆕 3 new since 11:42 — Ship when you're free",
 which starts pulsing once it has been there an hour. The TV remembers this
-across reloads and reboots; it resets at midnight. A goal that isn't met by the
-deadline works as before (red "Past goal").
+across reloads and reboots; it resets at midnight.
+
+After the deadline, only orders that reached Packiyo before it count against
+the goal. If those are all shipped, the panel turns green ("✅ 12:00 orders
+done") even if the goal was missed by a few minutes; if some are still waiting
+it stays red ("Past goal", Left = those orders). Either way, orders that arrived
+after the deadline go in the blue box ("🆕 8 new since 12:00"), which pulses once
+the oldest of them has waited an hour.
 
 **Pre-order releases strip:** the next 4 active campaigns from the inventory
 app's Pre-Orders page, soonest first, with how many held orders and units are
