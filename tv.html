@@ -10,7 +10,7 @@
     https://fatpossumrecords.github.io/fat-possum-inventory/tv.html?key=<DASHBOARD_KEY>
   The key is remembered, so later loads can drop it. ?demo=1 shows made-up numbers.
   Deadlines can be changed with ?d2c=12:00&b2b=15:00 and the bulk-ship flag
-  threshold with ?bulk=5.
+  threshold with ?bulk=4 (the default).
 -->
 <style>
   :root {
@@ -293,7 +293,7 @@
   let key = params.get('key');
   try { key = key || localStorage.getItem('fp_tv_key'); } catch (e) {}
 
-  const BULK_MIN = parseInt(params.get('bulk') || '5', 10);
+  const BULK_MIN = parseInt(params.get('bulk') || '4', 10);
   const GOALS = {
     d2c: { label: 'D2C', due: params.get('d2c') || '12:00' },
     b2b: { label: 'B2B', due: params.get('b2b') || '15:00' },

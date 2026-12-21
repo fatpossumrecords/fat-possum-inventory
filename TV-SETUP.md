@@ -14,7 +14,7 @@ After the first visit the key is remembered, but use the full URL in the
 start-up settings below anyway.
 
 Options you can add to the URL: `&d2c=12:00&b2b=15:00` (deadlines, 24-hour),
-`&bulk=5` (how many identical orders before the bulk-ship banner shows).
+`&bulk=5` (how many identical orders before the bulk-ship banner shows; default 4).
 `tv.html?demo=1` shows made-up numbers.
 
 ---
@@ -149,5 +149,5 @@ week's shipments. Voided shipments don't count. The first Friday of a new year
 may read "ranking…" for a few minutes while it counts the past weeks. To
 preview it any day, add `&week=1` to the TV URL.
 
-**Bulk ship banner:** shows when at least 5 pickable orders (not in a tote yet)
+**Bulk ship banner:** shows when at least 4 pickable orders (not in a tote yet)
 have exactly the same contents — the kind of batch Packiyo's Bulk Ship can do.
