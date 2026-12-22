@@ -313,7 +313,10 @@ window.runReplenishment = async function() {
       const typeId = loc.relationships?.location_type?.data?.id;
       // Receiving, and any location with no type set, holds stock that can be
       // pulled to a pick bin, so count it as backstock.
-      const isReceiving = !typeId || /receiving/i.test(loc.attributes?.name || '');
+      // "Receiving (Unsellable)" is the exception: never a source or a bin.
+      const locLabel = loc.attributes?.name || '';
+      if (/unsellable/i.test(locLabel)) { locationPickable[loc.id] = locationSellable[loc.id] = false; continue; }
+      const isReceiving = !typeId || /receiving/i.test(locLabel);
       locationPickable[loc.id] = typeId ? (typePickable[typeId] ?? false) : false;
       locationSellable[loc.id] = isReceiving ? !locationPickable[loc.id] : (typeSellable[typeId] ?? false);
     }
