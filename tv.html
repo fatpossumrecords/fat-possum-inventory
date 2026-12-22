@@ -11,7 +11,8 @@
   The key is remembered, so later loads can drop it. ?demo=1 shows made-up numbers.
   Goals can be changed with ?d2cgoal=11:00&b2bgoal=14:00, deadlines with
   ?d2c=12:00&b2b=15:00, and the bulk-ship flag threshold with ?bulk=4.
-  ?demo=1&at=14:30 previews any time of day.
+  ?demo=1&at=14:30 previews any time of day; &clear=orders empties the order
+  queues, &clear=all the task list too.
   tv-classic.html is this screen as it was before "Next up" (Dec 2026).
 -->
 <style>
@@ -102,6 +103,9 @@
   body.three .next .head { font-size: 1.9vw; }
   body.three .next .detail { font-size: 1.2vw; }
 
+  body.four .motivator { display: none; }   /* no room: the countdown says enough */
+  body.four .goal { padding-top: 1vh; padding-bottom: 1vh; }
+
   /* ── goal panels ── */
   .goals { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1.4vw; min-height: 0; }
   .goal {
@@ -112,10 +116,10 @@
   }
   .goal.done   { border-color: var(--green); }
   .goal.late   { border-color: var(--red); }
-  .donut { height: 100%; max-height: 21vw; aspect-ratio: 1; position: relative; }
+  .donut { container-type: size; height: 100%; max-height: 21vw; aspect-ratio: 1; position: relative; }
   .donut svg { width: 100%; height: 100%; transform: rotate(-90deg); }
   .donut .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .donut .pct { font-size: 5.2vw; font-weight: 900; line-height: 1; }
+  .donut .pct { font-size: 5.2vw; font-size: min(5.2vw, 25cqh); font-weight: 900; line-height: 1; }
   .donut .pct-label { font-size: 1vw; color: var(--ink-2); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; margin-top: .4vh; }
   .goal-body { display: flex; flex-direction: column; justify-content: safe center; gap: 1.2vh; min-width: 0; max-height: 100%; overflow: hidden; }
   .goal-title { font-size: 3.2vw; font-weight: 900; line-height: 1; }
@@ -220,7 +224,7 @@
     .goals { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 1.2vh; min-height: 31vh; }
     .goal { border-radius: 2.6vw; padding: .7vh 4vw; gap: 5vw; border-width: .7vw; }
     .donut { max-height: 40vw; }
-    .donut .pct { font-size: 9.5vw; }
+    .donut .pct { font-size: 9.5vw; font-size: min(9.5vw, 25cqh); }
     .donut .pct-label { font-size: 2vw; }
     .goal-body { gap: .5vh; }
     .goal-title { font-size: 5.2vw; }
@@ -262,6 +266,15 @@
 
     /* Both alert banners up (the release list steps aside then, as in landscape). */
     body.ptight .bulk { padding: .8vh 3.5vw; }
+    body.four .bulk { padding: .4vh 3.5vw; }
+    body.four .bulk .detail, body.four .next .detail, body.four .next .kick { display: none; }
+    body.four .goals { min-height: 26vh; }
+    body.four .goal { padding: .5vh 4vw; }
+    body.four .goal-body { gap: .2vh; }
+    body.four .goal-title { font-size: 4.6vw; }
+    body.four .goal-nums div { font-size: 1.9vw; }
+    body.four .goal-nums b { font-size: 5vw; }
+    body.four .countdown { font-size: 3.6vw; line-height: 1.1; }
   }
 </style>
 </head>
@@ -392,11 +405,11 @@
   let goalMem = null;
   function goalMemory(id) {
     const p = nowParts(), day = p.month + ' ' + p.day;
-    if (!goalMem) { try { goalMem = JSON.parse(localStorage.getItem('fp_tv_goals') || 'null'); } catch (e) {} }
+    if (!goalMem && !demo) { try { goalMem = JSON.parse(localStorage.getItem('fp_tv_goals') || 'null'); } catch (e) {} }
     if (!goalMem || goalMem.day !== day) { goalMem = { day }; saveGoalMemory(); }
     return goalMem[id] || (goalMem[id] = { metAt: null, newSince: 0 });
   }
-  function saveGoalMemory() { try { localStorage.setItem('fp_tv_goals', JSON.stringify(goalMem)); } catch (e) {} }
+  function saveGoalMemory() { if (demo) return; try { localStorage.setItem('fp_tv_goals', JSON.stringify(goalMem)); } catch (e) {} }
 
   function renderGoal(id, seg, g) {
     const el = document.getElementById('goal-' + id);
@@ -516,11 +529,13 @@
     if (manifests && now >= parseHM(DAY.manifests[0]) + 15) list.push(manifests);   // last call, even with orders open
     list.push(...orders);
     if (manifests && !list.includes(manifests)) list.push(manifests);
-    if (email && !list.includes(email)) list.push(email);
+    const closing = now >= parseHM(DAY.closeout);   // UPS may come any time now, so close-out goes ahead of email
+    if (email && !closing && !list.includes(email)) list.push(email);
 
-    if (now >= parseHM(DAY.closeout)) {
+    if (closing) {
       list.push({ id: 'closeout', icon: '🧹', color: 'var(--green)', short: 'close out',
         head: 'Close out the day', detail: 'Restock the packstation  •  Note low supplies  •  Sweep' });
+      if (email) list.push(email);
       return { list, mail };
     }
 
@@ -715,6 +730,7 @@
       renderWeek(data);
       renderReleases(data);
       renderLast(data);
+      document.body.classList.toggle('four', document.querySelectorAll('.bulk.show, .next.show').length >= 4);
       document.body.classList.toggle('three', !PORTRAIT.matches && document.querySelectorAll('.bulk.show, .next.show').length >= 3);
       document.body.classList.toggle('ptight', PORTRAIT.matches && document.querySelectorAll('.bulk.show, .next.show').length >= 2);
       document.body.classList.toggle('tight', !PORTRAIT.matches &&
@@ -761,7 +777,7 @@
   // Suggestions between orders. Keeps the last good list for 15 minutes, then drops it.
   let tasksOk = 0;
   async function loadTasks() {
-    if (demo) { tasks = demoTasks(); if (params.has('clear')) tasks = {}; renderAll(); return; }
+    if (demo) { tasks = demoTasks(); if (params.get('clear') === 'all') tasks = {}; renderAll(); return; }
     if (!key) return;
     try {
       const res = await fetch(WORKER + '/dashboard/summary?part=tasks&key=' + encodeURIComponent(key), { cache: 'no-store' });

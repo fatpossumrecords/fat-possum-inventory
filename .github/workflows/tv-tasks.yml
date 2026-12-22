@@ -11,9 +11,6 @@ on:
         description: 'Dry run — work it out without saving (true/false)'
         required: false
         default: 'false'
-  # TEMPORARY: lets this run from the branch before it is merged.
-  push:
-    branches: [feature/tv-next-up]
 
 permissions:
   contents: read

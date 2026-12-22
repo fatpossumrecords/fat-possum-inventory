@@ -70,3 +70,16 @@ The Friday "this week" banner keeps each past week's shipment count in the
 account create it with `npx wrangler kv namespace create DASH_KV` and put the
 id it prints in `wrangler.toml`. Add `&week=1` to the summary URL (or the TV
 page URL) to see the banner on a day that isn't Friday.
+
+### "Next up" tasks
+
+`GET /dashboard/summary?part=tasks&key=…` feeds the TV's "Next up" panel
+(`worker/tv-tasks.js`). The suggestions come from `scripts/tv-tasks.js`, run by
+the **Warehouse TV Tasks** GitHub Action every 30 minutes on weekdays and saved
+to `fp_tv_tasks.json` in the Gist; the Worker rechecks each item against live
+Packiyo stock.
+
+`?part=keeping-check&key=…` lists which ticket tools the `KEEPING_TOKEN` secret
+can use (tool definitions only, no tickets). Set the token with
+`npx wrangler secret put KEEPING_TOKEN`. Ticket counts aren't connected yet, so
+the feed returns `tickets: null` and the TV leaves customer email out.
