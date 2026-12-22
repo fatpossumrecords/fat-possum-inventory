@@ -1,0 +1,37 @@
+name: Warehouse TV Tasks (Every 30 min)
+
+on:
+  schedule:
+    # Every 30 min on weekdays, covering 7am-5pm Central in both CDT and CST.
+    # Off the hour because GitHub delays jobs scheduled exactly on it.
+    - cron: '7,37 12-22 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run — work it out without saving (true/false)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tv-tasks
+  cancel-in-progress: true
+
+jobs:
+  tv-tasks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Work out putaway, replenishment and counts
+        env:
+          PACKIYO_TOKEN: ${{ secrets.PACKIYO_TOKEN }}
+          GIST_ID:       ${{ secrets.GIST_ID }}
+          GIST_TOKEN:    ${{ secrets.GIST_TOKEN }}
+          DRY_RUN:       ${{ github.event.inputs.dry_run || 'false' }}
+        run: node scripts/tv-tasks.js

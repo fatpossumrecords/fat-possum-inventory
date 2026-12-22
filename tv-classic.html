@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fat Possum — Warehouse</title>
+<link rel="icon" href="favicon.svg">
+<!--
+  Warehouse TV dashboard. Open once on the TV computer as:
+    https://fatpossumrecords.github.io/fat-possum-inventory/tv.html?key=<DASHBOARD_KEY>
+  The key is remembered, so later loads can drop it. ?demo=1 shows made-up numbers.
+  Deadlines can be changed with ?d2c=12:00&b2b=15:00 and the bulk-ship flag
+  threshold with ?bulk=4 (the default).
+-->
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: #151923;
+    --panel-2: #1c2230;
+    --ink: #f4f6fb;
+    --ink-2: #a9b1c4;
+    --track: #2b3346;
+    --green: #2ee86b;
+    --yellow: #ffd23f;
+    --orange: #ff8a3d;
+    --red: #ff4d5e;
+    --blue: #3db8ff;
+    --purple: #b48cff;
+    --pink: #ff5fb0;
+    --teal: #2de0d0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; cursor: none; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    gap: 1.6vh;
+    padding: 2vh 2vw;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── header ── */
+  header { display: flex; align-items: center; justify-content: space-between; gap: 2vw; flex: 0 0 auto; }
+  .right { display: flex; align-items: center; justify-content: space-between; gap: 2vw; flex: 1 1 auto; min-width: 0; }
+  .clock { text-align: right; flex-shrink: 0; white-space: nowrap; }
+  .last {
+    display: none; background: color-mix(in srgb, var(--c) 18%, var(--panel)); border: .25vw solid var(--c);
+    border-radius: 1vw; padding: 1.3vh 1.6vw; min-width: 0; max-width: 60vw;
+  }
+  .last.show { display: block; }
+  .last .what { font-size: 2.2vw; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .last .what b { color: var(--c); }
+  .last .ago { font-size: 1.5vw; font-weight: 700; color: var(--ink-2); margin-top: .3vh; }
+  .clock .time { font-size: 5.4vw; font-weight: 800; line-height: 1; }
+  .clock .date { font-size: 1.3vw; color: var(--ink-2); font-weight: 600; margin-top: .4vh; }
+
+  /* ── bulk ship banner ── */
+  .bulk {
+    display: none;
+    align-items: center; gap: 1.5vw;
+    background: var(--yellow); color: #1a1400;
+    border-radius: 1.2vw; padding: 1vh 2vw;
+    font-weight: 800;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  .bulk.show { display: flex; }
+  .bulk .icon { font-size: 2.6vw; line-height: 1; }
+  .bulk .head { font-size: 2.1vw; text-transform: uppercase; letter-spacing: .03em; }
+  .bulk .detail { font-size: 1.4vw; font-weight: 700; opacity: .85; }
+  .bulk.alert { background: var(--red); color: #fff; animation: none; }
+  /* Three banners at once (Friday with bulk + can't-pick): one line each. */
+  body.three .bulk { padding: .5vh 2vw; gap: 1vw; }
+  body.three .bulk > div:last-child { display: flex; align-items: baseline; gap: 1.5vw; min-width: 0; }
+  body.three .bulk .icon { font-size: 2vw; }
+  body.three .bulk .head { font-size: 1.7vw; white-space: nowrap; }
+  body.three .bulk .detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bulk.week { background: var(--green); color: #032b12; animation: pulse-green 2s ease-in-out infinite; }
+  @keyframes pulse-green { 0%,100% { box-shadow: 0 0 0 0 rgba(46,232,107,.7); } 50% { box-shadow: 0 0 0 1.2vw rgba(46,232,107,0); } }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,210,63,.7); } 50% { box-shadow: 0 0 0 1.2vw rgba(255,210,63,0); } }
+
+  /* ── goal panels ── */
+  .goals { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1.4vw; min-height: 0; }
+  .goal {
+    background: var(--panel); border-radius: 1.4vw; padding: 2vh 2vw;
+    display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2vw;
+    border: .35vw solid transparent; min-height: 0; overflow: hidden;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .goal.done   { border-color: var(--green); }
+  .goal.late   { border-color: var(--red); }
+  .donut { height: 100%; max-height: 21vw; aspect-ratio: 1; position: relative; }
+  .donut svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .donut .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .donut .pct { font-size: 5.2vw; font-weight: 900; line-height: 1; }
+  .donut .pct-label { font-size: 1vw; color: var(--ink-2); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; margin-top: .4vh; }
+  .goal-body { display: flex; flex-direction: column; justify-content: safe center; gap: 1.2vh; min-width: 0; max-height: 100%; overflow: hidden; }
+  .goal-title { font-size: 3.2vw; font-weight: 900; line-height: 1; }
+  .goal-title span { color: var(--ink-2); font-weight: 700; font-size: 1.8vw; }
+  .goal-nums { display: flex; gap: 2.4vw; }
+  .goal-nums div { font-size: 1.1vw; color: var(--ink-2); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+  .goal-nums b { display: block; font-size: 4.2vw; color: var(--ink); line-height: 1.05; letter-spacing: 0; }
+  .countdown { font-size: 2.4vw; font-weight: 800; }
+  .motivator { font-size: 1.7vw; font-weight: 800; line-height: 1.2; }
+  body.tight .cheer { display: none; }
+  .newbox { align-self: flex-start; max-width: 100%; background: rgba(61,184,255,.16); border: .25vw solid var(--blue); color: var(--blue); border-radius: 1vw;
+    padding: 1vh 1.2vw; font-size: 2.1vw; font-weight: 900; line-height: 1.15; }
+  .newbox small { display: block; font-size: 1.3vw; font-weight: 700; color: var(--ink-2); margin-top: .3vh; }
+  .newnum { display: none; }
+  body.ptight .newnum { display: block; }   /* tall screen, crowded: the box won't fit, so New sits with the numbers */
+  body.ptight .newbox { display: none; }
+  .newbox.nudge { animation: pulse-blue 2.4s ease-in-out infinite; }
+  @keyframes pulse-blue { 0%,100% { box-shadow: 0 0 0 0 rgba(61,184,255,.6); } 50% { box-shadow: 0 0 0 1vw rgba(61,184,255,0); } }
+  body.tight .goal-body { gap: .6vh; }
+  body.tight .goal-title { font-size: 2.6vw; }
+  body.tight .goal-nums b { font-size: 3.4vw; }
+  body.tight .countdown { font-size: 2vw; }
+  body.tight .newbox { font-size: 1.8vw; padding: .5vh 1vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.tight .newbox small { display: none; }
+  .cheer { font-size: 1.4vw; font-weight: 600; color: var(--ink-2); line-height: 1.25; }
+
+  /* ── pre-order release strip ── */
+  .releases { display: none; flex-direction: column; gap: .6vh; flex: 0 0 auto; }
+  .releases.show { display: flex; }
+  .releases .label { font-size: .95vw; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+  .releases .row { display: flex; gap: 1vw; }
+  .rel {
+    flex: 1; min-width: 0; background: var(--panel); border-radius: 1vw; padding: 1vh 1vw;
+    display: flex; align-items: center; gap: 1vw; border-left: .5vw solid var(--c);
+  }
+  .rel .when { flex-shrink: 0; text-align: center; min-width: 5.6vw; }
+  .rel .when b { display: block; font-size: 1.6vw; font-weight: 900; color: var(--c); line-height: 1.05; }
+  .rel .when span { font-size: .95vw; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .06em; }
+  .rel .what { min-width: 0; }
+  .rel .name { font-size: 1.45vw; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rel .count { font-size: 1.15vw; font-weight: 700; color: var(--ink-2); }
+  .rel .count b { color: var(--ink); }
+  /* Countdown: pulses green inside a week, yellow inside 3 days, red on release day. */
+  .rel.soon { background: color-mix(in srgb, var(--c) 14%, var(--panel)); animation: relpulse 2s ease-in-out infinite; }
+  .rel.soon .when span { color: var(--ink); }
+  @keyframes relpulse {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 75%, transparent); }
+    50%      { box-shadow: 0 0 0 .7vw color-mix(in srgb, var(--c) 0%, transparent); }
+  }
+
+  /* ── stat tiles ── */
+  /* Flex, not a fixed grid: tiles at 0 are left out and the rest stretch to fill. */
+  .tiles { display: flex; gap: 1vw; }
+  .tiles > .tile { flex: 1 1 0; min-width: 0; }
+  .tiles > .tile.wide { flex-grow: 1.5; }
+  .tile {
+    background: var(--panel); border-radius: 1.2vw; padding: 1.2vh 1vw 1.4vh;
+    border-top: .5vw solid var(--c);
+    text-align: center;
+  }
+  .tile .n { font-size: 4.6vw; font-weight: 900; line-height: 1.05; color: var(--c); }
+  .tile .l { font-size: 1.15vw; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--ink); }
+  .tile.zero .n { color: var(--track); }
+  .tile .sub { font-size: 1.25vw; font-weight: 800; color: var(--ink-2); margin-top: .5vh; }
+  .tile .sub b { color: var(--ink); }
+  .tile .orders { font-size: 1.05vw; font-weight: 700; color: var(--ink); line-height: 1.35; margin-top: .6vh;
+                  display: flex; flex-wrap: wrap; justify-content: center; gap: .2vh .8vw; }
+  .tile .orders span { white-space: nowrap; }
+  .tile .orders .more { color: var(--ink-2); }
+
+  footer { display: flex; justify-content: space-between; font-size: .9vw; color: var(--ink-2); font-weight: 600; }
+  footer .bad { color: var(--red); font-weight: 800; }
+
+  /* ── portrait (TV mounted on its side) ──────────────────────
+     Same pieces, restacked for a tall screen: goals stack, tiles go
+     three across, releases two across. Sizes are in vw, so they are
+     scaled up here to make up for the narrower width. */
+  @media (orientation: portrait) {
+    body { gap: 1.2vh; padding: 1.6vh 3vw; }
+
+    header, .right { gap: 3vw; }
+    .last { border-width: .5vw; border-radius: 2vw; padding: 1vh 2.6vw; max-width: none; flex: 0 1 auto; }
+    .last .what { font-size: 3.2vw; }
+    .last .ago { font-size: 2.5vw; }
+    .clock .time { font-size: 9vw; }
+    .clock .date { font-size: 2.6vw; }
+
+    .bulk { border-radius: 2vw; padding: 1.2vh 3.5vw; gap: 3vw; }
+    .bulk .icon { font-size: 5.5vw; }
+    .bulk .head { font-size: 4.2vw; }
+    .bulk .detail { font-size: 2.8vw; }
+    @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,210,63,.7); } 50% { box-shadow: 0 0 0 2vw rgba(255,210,63,0); } }
+
+    .goals { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 1.2vh; min-height: 31vh; }
+    .goal { border-radius: 2.6vw; padding: .7vh 4vw; gap: 5vw; border-width: .7vw; }
+    .donut { max-height: 40vw; }
+    .donut .pct { font-size: 9.5vw; }
+    .donut .pct-label { font-size: 2vw; }
+    .goal-body { gap: .5vh; }
+    .goal-title { font-size: 5.2vw; }
+    .goal-title span { font-size: 3.4vw; }
+    .goal-nums { gap: 5vw; }
+    .goal-nums div { font-size: 2.2vw; }
+    .goal-nums b { font-size: 6.4vw; line-height: 1; }
+    .countdown { font-size: 4.2vw; }
+    .motivator { font-size: 2.9vw; }
+    .newbox { font-size: 3.6vw; padding: .6vh 2.4vw; border-width: .5vw; border-radius: 2vw; }
+    .newbox small { font-size: 2.4vw; }
+    .cheer { display: none; }   /* the motivator line above it is enough here */
+
+    .releases { gap: .8vh; }
+    .releases .label { font-size: 2.2vw; }
+    .releases .row { flex-direction: column; gap: .6vh; }
+    .rel { border-radius: 1.6vw; padding: .45vh 2.2vw; gap: 3vw; border-left-width: 1vw; }
+    .rel .what { display: flex; align-items: baseline; gap: 2.5vw; width: 100%; }
+    .rel .name { flex: 1; min-width: 0; }
+    .rel .count { flex-shrink: 0; }
+    .rel .when { min-width: 11vw; }
+    .rel .when { display: flex; align-items: baseline; gap: 1.5vw; min-width: 24vw; text-align: left; }
+    .rel .when b { display: inline; font-size: 3.2vw; }
+    .rel .when span { font-size: 2.1vw; }
+    .rel .name { font-size: 2.9vw; }
+    .rel .count { font-size: 2.4vw; }
+
+    .tiles { flex-wrap: wrap; gap: 1.6vw; }
+    .tiles > .tile { flex: 1 1 30%; }
+    .tile { border-radius: 2.2vw; padding: .5vh 2vw .7vh; border-top-width: 1vw; }
+    .tiles > .tile.wide { flex-basis: 100%; display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 0 3vw; text-align: left; }
+    .tile.wide .orders { justify-content: flex-start; margin-top: 0; }
+    .tile .n { font-size: 6.6vw; line-height: 1; }
+    .tile .l { font-size: 2.5vw; }
+    .tile .sub { font-size: 2.6vw; }
+    .tile .orders { font-size: 2.6vw; gap: .2vh 3vw; }
+
+    footer { font-size: 2vw; }
+
+    /* Both alert banners up (the release list steps aside then, as in landscape). */
+    body.ptight .bulk { padding: .8vh 3.5vw; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <div class="right">
+      <div class="last" id="last"></div>
+      <div class="clock"><div class="time" id="time">--:--</div><div class="date" id="date"></div></div>
+    </div>
+  </header>
+
+  <div class="bulk" id="bulk">
+    <div class="icon">📦</div>
+    <div>
+      <div class="head" id="bulk-head">Bulk ship ready</div>
+      <div class="detail" id="bulk-detail"></div>
+    </div>
+  </div>
+
+  <div class="bulk week" id="week">
+    <div class="icon">🏆</div>
+    <div>
+      <div class="head" id="week-head"></div>
+      <div class="detail" id="week-detail"></div>
+    </div>
+  </div>
+
+  <div class="bulk alert" id="unpick">
+    <div class="icon">⚠️</div>
+    <div>
+      <div class="head" id="unpick-head"></div>
+      <div class="detail" id="unpick-detail"></div>
+    </div>
+  </div>
+
+  <section class="goals">
+    <div class="goal" id="goal-d2c"></div>
+    <div class="goal" id="goal-b2b"></div>
+  </section>
+
+  <section class="releases" id="releases"></section>
+
+  <section class="tiles" id="tiles"></section>
+
+  <footer>
+    <span id="updated">Loading…</span>
+    <span id="status"></span>
+  </footer>
+
+<script>
+(function () {
+  const WORKER = 'https://fp-gist-proxy.fatpossum.workers.dev';
+  const TZ = 'America/Chicago';
+  const REFRESH_MS = 60 * 1000;
+  const PORTRAIT = matchMedia('(orientation: portrait)');   // TV mounted vertically
+
+  const params = new URLSearchParams(location.search);
+  const demo = params.has('demo');
+  if (params.get('key')) { try { localStorage.setItem('fp_tv_key', params.get('key')); } catch (e) {} }
+  let key = params.get('key');
+  try { key = key || localStorage.getItem('fp_tv_key'); } catch (e) {}
+
+  const BULK_MIN = parseInt(params.get('bulk') || '4', 10);
+  const GOALS = {
+    d2c: { label: 'D2C', due: params.get('d2c') || '12:00' },
+    b2b: { label: 'B2B', due: params.get('b2b') || '15:00' },
+  };
+
+  let data = null, lastOk = 0, lastErr = '';
+
+  // ── time helpers (always warehouse time, whatever the PC's clock zone) ──
+  function nowParts() {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+      weekday: 'long', month: 'long', day: 'numeric',
+    }).formatToParts(new Date()).map(x => [x.type, x.value]));
+    return { h: +p.hour, m: +p.minute, s: +p.second, weekday: p.weekday, month: p.month, day: p.day };
+  }
+  function minutesNow() { const p = nowParts(); return p.h * 60 + p.m + p.s / 60; }
+  function parseHM(s) { const [h, m] = s.split(':').map(Number); return h * 60 + (m || 0); }
+  function fmtHM(mins) {
+    let h = Math.floor(mins / 60), m = Math.round(mins % 60);
+    const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12;
+    return h + ':' + String(m).padStart(2, '0') + ' ' + ap;
+  }
+  function fmtLeft(mins) {
+    mins = Math.max(0, Math.floor(mins));
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return h ? h + 'h ' + m + 'm' : m + 'm';
+  }
+
+  // ── render ──
+  function renderClock() {
+    const p = nowParts();
+    let h = p.h % 12 || 12;
+    document.getElementById('time').textContent = h + ':' + String(p.m).padStart(2, '0') + (p.h >= 12 ? ' PM' : ' AM');
+    document.getElementById('date').textContent = p.weekday + ', ' + p.month + ' ' + p.day;
+  }
+
+  function donut(pct, color) {
+    const r = 42, c = 2 * Math.PI * r, done = Math.max(0, Math.min(1, pct)) * c;
+    return '<svg viewBox="0 0 100 100" aria-hidden="true">'
+      + '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="var(--track)" stroke-width="12"/>'
+      + (done > 0 ? '<circle cx="50" cy="50" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round"'
+        + ' stroke-dasharray="' + done + ' ' + c + '"/>' : '')
+      + '</svg>';
+  }
+
+  const CHEERS = [
+    "Let's go — every box out the door counts!",
+    'Keep the line moving!',
+    "You've got this. Pick, pack, ship!",
+    'Strong pace — keep it rolling!',
+    'One more cart, one step closer!',
+  ];
+
+  // Per-day memory of when each goal was met, kept across reloads and reboots.
+  let goalMem = null;
+  function goalMemory(id) {
+    const p = nowParts(), day = p.month + ' ' + p.day;
+    if (!goalMem) { try { goalMem = JSON.parse(localStorage.getItem('fp_tv_goals') || 'null'); } catch (e) {} }
+    if (!goalMem || goalMem.day !== day) { goalMem = { day }; saveGoalMemory(); }
+    return goalMem[id] || (goalMem[id] = { metAt: null, newSince: 0 });
+  }
+  function saveGoalMemory() { try { localStorage.setItem('fp_tv_goals', JSON.stringify(goalMem)); } catch (e) {} }
+
+  function renderGoal(id, seg, g) {
+    const el = document.getElementById('goal-' + id);
+    const shipped = seg.shipped || 0, left = seg.toShip || 0, total = shipped + left;
+    const pct = total ? shipped / total : 1;
+    const now = minutesNow(), due = parseHM(g.due), minsLeft = due - now;
+
+    // Once the queue empties before the deadline the goal stays met for the day;
+    // orders that land afterwards get their own blue box instead of undoing it.
+    const mem = goalMemory(id);
+    if (left === 0 && shipped > 0 && minsLeft > 0 && mem.metAt == null) { mem.metAt = Math.floor(now); saveGoalMemory(); }
+    if (mem.metAt != null) {
+      if (left > 0 && !mem.newSince) { mem.newSince = Date.now(); saveGoalMemory(); }
+      if (left === 0 && mem.newSince) { mem.newSince = 0; saveGoalMemory(); }
+    }
+
+    // The blue box: orders that arrived after the goal was met or after the
+    // deadline. It pulses once the box has had orders for an hour.
+    const hm = m => fmtHM(m).replace(/ [AP]M$/, '');
+    const box = (n, sinceMins, waitedMins) => '<div class="newbox' + (waitedMins >= 60 ? ' nudge' : '') + '">🆕 '
+      + n + ' new since ' + hm(sinceMins) + '<small>Ship when you’re free</small></div>';
+
+    // After the deadline, only orders that reached Packiyo before it count
+    // against the goal; later arrivals go in the blue box.
+    const arrivals = Array.isArray(seg.arrivals) ? seg.arrivals.map(Date.parse).filter(t => !isNaN(t)) : null;
+    const dueMs = Date.now() - (now - due) * 60000;
+    const fresh = minsLeft <= 0 && arrivals ? arrivals.filter(t => t >= dueMs) : [];
+    const lateLeft = left - fresh.length;
+
+    let state, color, countdown, msg, newBox = '', newCount = 0, leftShown = left, check = null;
+    if (mem.metAt != null) {
+      state = 'done'; color = 'var(--green)'; check = 'goal met';
+      countdown = '✅ Met at ' + fmtHM(mem.metAt);
+      if (left === 0) msg = 'Great work, team! 🎉';
+      else { msg = ''; newCount = left; newBox = box(left, mem.metAt, (Date.now() - mem.newSince) / 60000); }
+    } else if (left > 0 && fresh.length) {
+      newCount = fresh.length;
+      newBox = box(fresh.length, due, (Date.now() - Math.min(...fresh)) / 60000);
+      if (lateLeft > 0) {
+        state = 'late'; color = 'var(--red)'; leftShown = lateLeft;
+        countdown = '⏰ Past goal';
+        msg = '';   // Left already shows what's still due; the blue box needs the room
+      } else {
+        state = 'done'; color = 'var(--green)'; check = hm(due) + ' done';
+        countdown = '✅ ' + hm(due) + ' orders done';
+        msg = '';
+      }
+    } else if (left === 0) {
+      state = 'done'; color = 'var(--green)';
+      countdown = shipped ? '✅ All ' + g.label + ' orders shipped!' : '✅ No ' + g.label + ' orders waiting';
+      msg = shipped ? 'Great work, team! 🎉' : 'Nothing in the queue right now.';
+    } else if (minsLeft <= 0) {
+      state = 'late'; color = 'var(--red)';
+      countdown = '⏰ Past goal';
+      msg = left + ' to go — finish strong!';
+    } else {
+      // Next checkpoint: the coming :00 or :30, or the deadline if that's sooner.
+      // The share of the remaining orders due by then, at an even pace to the deadline.
+      const checkpoint = Math.min(due, Math.floor(now / 30) * 30 + 30);
+      const byCheckpoint = Math.max(1, Math.ceil(left * (checkpoint - now) / minsLeft));
+      state = 'go';
+      color = minsLeft < 60 ? 'var(--orange)' : pct >= .5 ? 'var(--green)' : 'var(--blue)';
+      countdown = '⏱ ' + fmtLeft(minsLeft) + ' left';
+      const cheer = CHEERS[Math.floor(Date.now() / 120000) % CHEERS.length];
+      msg = checkpoint >= due
+        ? 'Last stretch: <b style="color:' + color + '">' + left + ' to go</b>'
+        : 'Next goal: <b style="color:' + color + '">' + byCheckpoint + ' more by ' + fmtHM(checkpoint).replace(/ [AP]M$/, '') + '</b>';
+      msg += '<div class="cheer">' + cheer + '</div>';
+    }
+
+    el.className = 'goal ' + state;
+    el.innerHTML =
+      '<div class="donut">' + donut(pct, color)
+      + '<div class="center">' + (check
+          ? '<div class="pct" style="color:var(--green)">✓</div><div class="pct-label">' + check + '</div>'
+          : '<div class="pct">' + Math.round(pct * 100) + '%</div><div class="pct-label">done</div>') + '</div></div>'
+      + '<div class="goal-body">'
+      + '<div class="goal-title">' + g.label + ' <span>by ' + fmtHM(due) + '</span></div>'
+      + '<div class="goal-nums"><div>Shipped<b style="color:var(--green)">' + shipped + '</b></div>'
+      + (state === 'done' && newBox ? '' : '<div>Left<b>' + leftShown + '</b></div>')
+      + (newCount ? '<div class="newnum">New<b style="color:var(--blue)">' + newCount + '</b></div>' : '') + '</div>'
+      + '<div class="countdown" style="color:' + color + '">' + countdown + '</div>'
+      + (msg ? '<div class="motivator">' + msg + '</div>' : '')
+      + newBox
+      + '</div>';
+  }
+
+  function esc(x) { return String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]); }
+
+  // Oldest backorders first; as many as fit, then "+N more".
+  function orderList(nums, total, show) {
+    nums = nums || []; total = total || 0;
+    if (!nums.length) return '';
+    const more = total - Math.min(show, nums.length);
+    return '<div class="orders">' + nums.slice(0, show).map(n => '<span>' + esc(n) + '</span>').join('')
+      + (more > 0 ? '<span class="more">+' + more + ' more</span>' : '') + '</div>';
+  }
+
+  function renderTiles(d) {
+    // Order numbers shown on a list tile; fewer when two list tiles share the row.
+    const show = PORTRAIT.matches ? 10 : (d.otherHolds && d.backordered ? 3 : 4);
+    const upsSplit = 'D2C <b>' + (d.upsD2C || 0) + '</b> &nbsp;·&nbsp; B2B <b>' + (d.upsB2B || 0) + '</b>';
+    const tiles = [
+      ['To Ship',       d.toShip,        'var(--blue)'],
+      ['UPS',           d.ups,           'var(--orange)', upsSplit],
+      ['International', d.international, 'var(--teal)'],
+      ['In Totes',      d.inTotes,       'var(--purple)'],
+      ['Shipped Today', d.shippedToday,  'var(--green)', null, 'keep'],
+      ...(d.preorderHeld == null
+        ? [['On Hold',    d.onHold,        'var(--yellow)']]
+        : [['Pre-orders', d.preorderHeld,  'var(--yellow)'],
+           ['On Hold',    d.otherHolds,   'var(--red)', orderList(d.otherHoldNumbers, d.otherHolds, show), 'wide']]),
+      ['Backorders',    d.backordered,   'var(--pink)', orderList(d.backorderNumbers, d.backordered, show), 'wide'],
+    ];
+    // A tile at 0 drops off the screen; Shipped Today always stays.
+    document.getElementById('tiles').innerHTML = tiles.filter(t => t[1] !== 0 || t[4] === 'keep').map(t =>
+      '<div class="tile' + (t[1] ? '' : ' zero') + (t[4] === 'wide' ? ' wide' : '') + '" style="--c:' + t[2] + '">'
+      + '<div class="n">' + (t[1] == null ? '–' : t[1]) + '</div><div class="l">' + t[0] + '</div>'
+      + (t[3] ? '<div class="sub">' + t[3] + '</div>' : '') + '</div>').join('');
+  }
+
+  function renderBulk(d) {
+    const el = document.getElementById('bulk');
+    const groups = (d.bulk || []).filter(g => g.count >= BULK_MIN);
+    if (!groups.length) { el.classList.remove('show'); return; }
+    const n = groups.reduce((s, g) => s + g.count, 0);
+    document.getElementById('bulk-head').textContent = 'Bulk ship ready — ' + n + ' orders';
+    document.getElementById('bulk-detail').textContent = groups.slice(0, 3)
+      .map(g => g.count + ' × ' + g.label).join('   •   ');
+    el.classList.add('show');
+  }
+
+  function renderUnpickable(d) {
+    const el = document.getElementById('unpick');
+    const n = d.unpickable || 0;
+    if (!n) { el.classList.remove('show'); return; }
+    document.getElementById('unpick-head').textContent =
+      n + (n === 1 ? ' order can’t be picked' : ' orders can’t be picked');
+    const skus = d.unpickableSkus || [];
+    document.getElementById('unpick-detail').textContent = skus.length
+      ? 'Check stock for: ' + skus.slice(0, 4).map(x => x.sku + (x.orders > 1 ? ' (' + x.orders + ')' : '')).join('   •   ')
+      : 'Check stock in the pick bins';
+    el.classList.add('show');
+  }
+
+  // Fridays only (the Worker decides, in warehouse time): this week's totals and rank.
+  function renderWeek(d) {
+    const el = document.getElementById('week');
+    const w = d.weekly;
+    if (!w) { el.classList.remove('show'); return; }
+    const n = x => Number(x || 0).toLocaleString('en-US');
+    document.getElementById('week-head').textContent = 'This week: ' + n(w.items) + ' items picked';
+    const ord = r => r + (['th', 'st', 'nd', 'rd'][(r % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][r % 100] || 'th');
+    document.getElementById('week-detail').textContent = n(w.shipments) + ' shipments  •  ' + (
+      w.rank == null ? 'ranking against ' + w.year + '…'
+      : w.rank === 1 ? '🥇 BEST week of ' + w.year + '!'
+      : ord(w.rank) + ' best week of ' + w.year + ' (out of ' + w.weeks + ')' + (w.rank <= 5 ? ' — top 5!' : ''));
+    el.classList.add('show');
+  }
+
+  // Calendar days from today (warehouse time) to a YYYY-MM-DD date.
+  function daysUntil(ymd) {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()); // YYYY-MM-DD
+    return Math.round((Date.parse(ymd + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000);
+  }
+
+  function renderReleases(d) {
+    const el = document.getElementById('releases');
+    const list = (d.releases || []).slice(0, 4);
+    if (!list.length) { el.classList.remove('show'); return; }
+    // Alert banners win the space: with both up, the schedule steps aside.
+    if (document.querySelectorAll('.bulk.show').length >= 2) { el.classList.remove('show'); return; }
+    el.innerHTML = '<div class="label">📅 Pre-order releases</div><div class="row">' + list.map(r => {
+      const days = daysUntil(r.releaseDate);
+      const date = new Date(r.releaseDate + 'T12:00:00Z');
+      const short = date.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'numeric', day: 'numeric' });
+      // Gray until the last week, then a pulsing countdown color.
+      let big, small;
+      if (days < 0)        { big = 'OVERDUE';  small = short; }
+      else if (days === 0) { big = 'TODAY';    small = short; }
+      else if (days === 1) { big = 'TMRW';     small = short; }
+      else                 { big = short.split(',')[0].toUpperCase(); small = short.split(', ')[1] + ' · ' + days + 'd'; }
+      const color = days <= 0 ? 'var(--red)'      // release day (or past it and still active)
+                  : days <= 3 ? 'var(--yellow)'
+                  : days <= 7 ? 'var(--green)' : null;
+      return '<div class="rel' + (color ? ' soon' : '') + '" style="--c:' + (color || 'var(--ink-2)') + '">'
+        + '<div class="when"><b>' + big + '</b><span>' + esc(small) + '</span></div>'
+        + '<div class="what"><div class="name">' + esc(r.name) + '</div>'
+        + '<div class="count"><b>' + (r.orders || 0) + '</b> orders · <b>' + (r.units || 0) + '</b> units</div></div>'
+        + '</div>';
+    }).join('') + '</div>';
+    el.classList.add('show');
+  }
+
+  // Most recent pick or ship. Packiyo's API doesn't say who did it, only when.
+  const QUIET_MIN = 30;
+  function renderLast(d) {
+    const el = document.getElementById('last');
+    const pick = d.lastPick, ship = d.lastShip;
+    const latest = [pick && { kind: 'pick', ...pick }, ship && { kind: 'ship', ...ship }]
+      .filter(Boolean).sort((x, y) => y.at.localeCompare(x.at))[0];
+    if (!latest) { el.classList.remove('show'); return; }
+    const at = new Date(latest.at);
+    const time = at.toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
+    const mins = Math.max(0, Math.floor((Date.now() - at) / 60000));
+    const sameDay = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(at)
+      === new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
+    const what = latest.kind === 'ship'
+      ? '📦&nbsp; Last shipped <b>' + esc(latest.order || 'an order') + '</b>'
+      : '🛒&nbsp; Last picked into <b>' + esc(latest.tote || 'a tote') + '</b>';
+    const ago = !sameDay ? 'Nothing yet today'
+      : time + ' · ' + (mins < 1 ? 'just now' : mins < 60 ? mins + ' min ago' : fmtLeft(mins) + ' ago');
+    el.style.setProperty('--c', (!sameDay || mins >= QUIET_MIN) ? 'var(--orange)' : 'var(--teal)');
+    el.innerHTML = '<div class="what">' + what + '</div><div class="ago">' + ago + '</div>';
+    el.classList.add('show');
+  }
+
+  function renderFooter() {
+    const up = document.getElementById('updated'), st = document.getElementById('status');
+    if (!lastOk) { up.textContent = lastErr ? '' : 'Loading…'; }
+    else {
+      const ago = Math.round((Date.now() - lastOk) / 60000);
+      up.textContent = 'Updated ' + (ago < 1 ? 'just now' : ago + ' min ago') + (demo ? '  •  DEMO DATA' : '');
+    }
+    const stale = lastOk && Date.now() - lastOk > 5 * 60000;
+    st.className = (lastErr && (!lastOk || stale)) ? 'bad' : '';
+    st.textContent = !key && !demo ? 'No dashboard key — open this page once with ?key=…'
+      : (lastErr && (!lastOk || stale)) ? '⚠ Can’t reach Packiyo: ' + lastErr : '';
+  }
+
+  function renderAll() {
+    renderClock();
+    if (data) {
+      renderGoal('d2c', data.d2c || {}, GOALS.d2c);
+      renderGoal('b2b', data.b2b || {}, GOALS.b2b);
+      renderTiles(data);
+      renderBulk(data);
+      renderUnpickable(data);
+      renderWeek(data);
+      renderReleases(data);
+      renderLast(data);
+      document.body.classList.toggle('three', !PORTRAIT.matches && document.querySelectorAll('.bulk.show').length >= 3);
+      document.body.classList.toggle('ptight', PORTRAIT.matches && document.querySelectorAll('.bulk.show').length >= 2);
+      document.body.classList.toggle('tight', !PORTRAIT.matches &&
+        document.querySelectorAll('.bulk.show').length + document.querySelectorAll('.releases.show').length >= 2);
+    }
+    renderFooter();
+  }
+
+  // ── data ──
+  function demoData() {
+    return {
+      preorderHeld: 47, otherHolds: 6, otherHoldNumbers: ['#88102', '1449201733', '#88311', '830051207', '#88420', '149150112'],
+      backordered: 5, backorderNumbers: ['1449136860', '#87659', '830049475', '149145288', '423764370'],
+      toShip: 84, shippedToday: 61, onHold: 53, unpickable: 4, inTotes: 7, ups: 3, upsD2C: 1, upsB2B: 2, international: 6,
+      unpickableSkus: [{ sku: 'FP1697-2', orders: 2 }, { sku: 'FP1027-9', orders: 1 }, { sku: 'LUM030LP7', orders: 1 }],
+      d2c: { toShip: 79, shipped: 58, arrivals: Array.from({ length: 79 }, (_, i) => new Date(Date.now() - (i < 3 ? 8 * 3600e3 : 70 * 60e3)).toISOString()) },
+      b2b: { toShip: 5, shipped: 3, arrivals: Array.from({ length: 5 }, () => new Date(Date.now() - 4 * 60e3).toISOString()) },
+      bulk: [{ count: 14, label: 'FP1697-1' }, { count: 6, label: 'FP1027-9' }],
+      weekly: { shipments: 512, items: 2431, rank: 3, weeks: 50, year: 2026 },
+      lastPick: { at: new Date(Date.now() - 6 * 60000).toISOString(), tote: 'TOT-7' },
+      lastShip: { at: new Date(Date.now() - 2 * 60000).toISOString(), order: '#88752' },
+      releases: [
+        { name: 'Demo Release One — LP', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()), orders: 142, units: 168 },
+        { name: 'Demo Release Two — Deluxe 2xLP', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(Date.now() + 86400000)), orders: 37, units: 41 },
+        { name: 'Demo Release Three — CD', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(Date.now() + 4 * 86400000)), orders: 12, units: 12 },
+        { name: 'Demo Release Four — 7"', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(Date.now() + 20 * 86400000)), orders: 9, units: 9 },
+      ],
+    };
+  }
+
+  async function load() {
+    if (demo) { data = demoData(); lastOk = Date.now(); lastErr = ''; renderAll(); return; }
+    if (!key) { renderAll(); return; }
+    try {
+      const res = await fetch(WORKER + '/dashboard/summary?key=' + encodeURIComponent(key) + (params.get('week') === '1' ? '&week=1' : ''), { cache: 'no-store' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || ('HTTP ' + res.status));
+      data = body; lastOk = Date.now(); lastErr = body.stale ? (body.error || 'stale') : '';
+    } catch (e) {
+      lastErr = e.message || 'network error';
+    }
+    renderAll();
+  }
+
+  // Keep the screen awake where the browser allows it.
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+
+  load();
+  keepAwake();
+  setInterval(load, REFRESH_MS);
+  setInterval(renderAll, 1000);
+  // Reload the page itself at 4 AM so design changes reach the TV without anyone touching it.
+  const loadedAt = Date.now();
+  setInterval(() => {
+    const p = nowParts();
+    if (p.h === 4 && p.m < 5 && Date.now() - loadedAt > 10 * 60000) location.reload();
+  }, 60 * 1000);
+})();
+</script>
+</body>
+</html>

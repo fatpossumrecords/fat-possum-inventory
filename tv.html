@@ -9,8 +9,11 @@
   Warehouse TV dashboard. Open once on the TV computer as:
     https://fatpossumrecords.github.io/fat-possum-inventory/tv.html?key=<DASHBOARD_KEY>
   The key is remembered, so later loads can drop it. ?demo=1 shows made-up numbers.
-  Deadlines can be changed with ?d2c=12:00&b2b=15:00 and the bulk-ship flag
-  threshold with ?bulk=4 (the default).
+  Goals can be changed with ?d2cgoal=11:00&b2bgoal=14:00, deadlines with
+  ?d2c=12:00&b2b=15:00, and the bulk-ship flag threshold with ?bulk=4.
+  ?demo=1&at=14:30 previews any time of day; &clear=orders empties the order
+  queues, &clear=all the task list too.
+  tv-classic.html is this screen as it was before "Next up" (Dec 2026).
 -->
 <style>
   :root {
@@ -79,6 +82,30 @@
   @keyframes pulse-green { 0%,100% { box-shadow: 0 0 0 0 rgba(46,232,107,.7); } 50% { box-shadow: 0 0 0 1.2vw rgba(46,232,107,0); } }
   @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,210,63,.7); } 50% { box-shadow: 0 0 0 1.2vw rgba(255,210,63,0); } }
 
+  /* ── next up ── */
+  .next {
+    display: none; align-items: center; gap: 1.5vw; flex: 0 0 auto;
+    background: color-mix(in srgb, var(--c) 16%, var(--panel)); border: .25vw solid var(--c);
+    border-radius: 1.2vw; padding: 1vh 1.6vw;
+  }
+  .next.show { display: flex; }
+  .next .icon { font-size: 3vw; line-height: 1; }
+  .next .main { flex: 1; min-width: 0; }
+  .next .kick { font-size: 1vw; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--c); }
+  .next .head { font-size: 2.4vw; font-weight: 900; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .next .detail { font-size: 1.4vw; font-weight: 700; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: .2vh; }
+  .next .side { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: .5vh; max-width: 30vw; }
+  .next .then { font-size: 1.3vw; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+  .next .then b { color: var(--ink); }
+  .next .mail { font-size: 1.3vw; font-weight: 800; color: #14060d; background: var(--pink); border-radius: 2vw; padding: .3vh 1vw; white-space: nowrap; }
+  body.three .next { padding: .6vh 1.6vw; }
+  body.three .next .kick { display: none; }
+  body.three .next .head { font-size: 1.9vw; }
+  body.three .next .detail { font-size: 1.2vw; }
+
+  body.four .motivator { display: none; }   /* no room: the countdown says enough */
+  body.four .goal { padding-top: 1vh; padding-bottom: 1vh; }
+
   /* ── goal panels ── */
   .goals { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1.4vw; min-height: 0; }
   .goal {
@@ -89,10 +116,10 @@
   }
   .goal.done   { border-color: var(--green); }
   .goal.late   { border-color: var(--red); }
-  .donut { height: 100%; max-height: 21vw; aspect-ratio: 1; position: relative; }
+  .donut { container-type: size; height: 100%; max-height: 21vw; aspect-ratio: 1; position: relative; }
   .donut svg { width: 100%; height: 100%; transform: rotate(-90deg); }
   .donut .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .donut .pct { font-size: 5.2vw; font-weight: 900; line-height: 1; }
+  .donut .pct { font-size: 5.2vw; font-size: min(5.2vw, 25cqh); font-weight: 900; line-height: 1; }
   .donut .pct-label { font-size: 1vw; color: var(--ink-2); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; margin-top: .4vh; }
   .goal-body { display: flex; flex-direction: column; justify-content: safe center; gap: 1.2vh; min-width: 0; max-height: 100%; overflow: hidden; }
   .goal-title { font-size: 3.2vw; font-weight: 900; line-height: 1; }
@@ -186,10 +213,18 @@
     .bulk .detail { font-size: 2.8vw; }
     @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(255,210,63,.7); } 50% { box-shadow: 0 0 0 2vw rgba(255,210,63,0); } }
 
+    .next { flex-wrap: wrap; border-width: .5vw; border-radius: 2vw; padding: .8vh 3vw; gap: .4vh 3vw; }
+    .next .icon { font-size: 5.5vw; }
+    .next .kick { font-size: 2vw; }
+    .next .head { font-size: 4vw; }
+    .next .detail { font-size: 2.5vw; }
+    .next .side { flex-basis: 100%; max-width: none; flex-direction: row; justify-content: space-between; }
+    .next .then, .next .mail { font-size: 2.4vw; }
+
     .goals { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 1.2vh; min-height: 31vh; }
     .goal { border-radius: 2.6vw; padding: .7vh 4vw; gap: 5vw; border-width: .7vw; }
     .donut { max-height: 40vw; }
-    .donut .pct { font-size: 9.5vw; }
+    .donut .pct { font-size: 9.5vw; font-size: min(9.5vw, 25cqh); }
     .donut .pct-label { font-size: 2vw; }
     .goal-body { gap: .5vh; }
     .goal-title { font-size: 5.2vw; }
@@ -231,6 +266,15 @@
 
     /* Both alert banners up (the release list steps aside then, as in landscape). */
     body.ptight .bulk { padding: .8vh 3.5vw; }
+    body.four .bulk { padding: .4vh 3.5vw; }
+    body.four .bulk .detail, body.four .next .detail, body.four .next .kick { display: none; }
+    body.four .goals { min-height: 26vh; }
+    body.four .goal { padding: .5vh 4vw; }
+    body.four .goal-body { gap: .2vh; }
+    body.four .goal-title { font-size: 4.6vw; }
+    body.four .goal-nums div { font-size: 1.9vw; }
+    body.four .goal-nums b { font-size: 5vw; }
+    body.four .countdown { font-size: 3.6vw; line-height: 1.1; }
   }
 </style>
 </head>
@@ -266,6 +310,8 @@
     </div>
   </div>
 
+  <div class="next" id="next"></div>
+
   <section class="goals">
     <div class="goal" id="goal-d2c"></div>
     <div class="goal" id="goal-b2b"></div>
@@ -295,10 +341,14 @@
 
   const BULK_MIN = parseInt(params.get('bulk') || '4', 10);
   const GOALS = {
-    d2c: { label: 'D2C', due: params.get('d2c') || '12:00' },
-    b2b: { label: 'B2B', due: params.get('b2b') || '15:00' },
+    d2c: { label: 'D2C', goal: params.get('d2cgoal') || '11:00', due: params.get('d2c') || '12:00' },
+    b2b: { label: 'B2B', goal: params.get('b2bgoal') || '14:00', due: params.get('b2b') || '15:00' },
   };
 
+  // The rest of the day's rhythm, for the "Next up" panel (24-hour, Central, Mon–Fri).
+  const DAY = { start: '8:00', email: ['9:00', '9:30'], manifests: ['15:00', '15:30'], lastCount: '15:30', closeout: '15:45', end: '17:00' };
+
+  let tasks = null;           // putaway / replenish / count / tickets from the Worker
   let data = null, lastOk = 0, lastErr = '';
 
   // ── time helpers (always warehouse time, whatever the PC's clock zone) ──
@@ -309,7 +359,11 @@
     }).formatToParts(new Date()).map(x => [x.type, x.value]));
     return { h: +p.hour, m: +p.minute, s: +p.second, weekday: p.weekday, month: p.month, day: p.day };
   }
-  function minutesNow() { const p = nowParts(); return p.h * 60 + p.m + p.s / 60; }
+  const AT = demo && params.get('at');   // ?demo=1&at=14:30
+  function minutesNow() {
+    if (AT) return parseHM(AT);
+    const p = nowParts(); return p.h * 60 + p.m + p.s / 60;
+  }
   function parseHM(s) { const [h, m] = s.split(':').map(Number); return h * 60 + (m || 0); }
   function fmtHM(mins) {
     let h = Math.floor(mins / 60), m = Math.round(mins % 60);
@@ -351,17 +405,18 @@
   let goalMem = null;
   function goalMemory(id) {
     const p = nowParts(), day = p.month + ' ' + p.day;
-    if (!goalMem) { try { goalMem = JSON.parse(localStorage.getItem('fp_tv_goals') || 'null'); } catch (e) {} }
+    if (!goalMem && !demo) { try { goalMem = JSON.parse(localStorage.getItem('fp_tv_goals') || 'null'); } catch (e) {} }
     if (!goalMem || goalMem.day !== day) { goalMem = { day }; saveGoalMemory(); }
     return goalMem[id] || (goalMem[id] = { metAt: null, newSince: 0 });
   }
-  function saveGoalMemory() { try { localStorage.setItem('fp_tv_goals', JSON.stringify(goalMem)); } catch (e) {} }
+  function saveGoalMemory() { if (demo) return; try { localStorage.setItem('fp_tv_goals', JSON.stringify(goalMem)); } catch (e) {} }
 
   function renderGoal(id, seg, g) {
     const el = document.getElementById('goal-' + id);
     const shipped = seg.shipped || 0, left = seg.toShip || 0, total = shipped + left;
     const pct = total ? shipped / total : 1;
     const now = minutesNow(), due = parseHM(g.due), minsLeft = due - now;
+    const goal = Math.min(parseHM(g.goal), due), target = now < goal ? goal : due;   // aim for the goal, then the deadline
 
     // Once the queue empties before the deadline the goal stays met for the day;
     // orders that land afterwards get their own blue box instead of undoing it.
@@ -389,14 +444,14 @@
     if (mem.metAt != null) {
       state = 'done'; color = 'var(--green)'; check = 'goal met';
       countdown = '✅ Met at ' + fmtHM(mem.metAt);
-      if (left === 0) msg = 'Great work, team! 🎉';
+      if (left === 0) msg = mem.metAt < goal ? 'Beat the ' + hm(goal) + ' goal! 🎉' : 'Great work, team! 🎉';
       else { msg = ''; newCount = left; newBox = box(left, mem.metAt, (Date.now() - mem.newSince) / 60000); }
     } else if (left > 0 && fresh.length) {
       newCount = fresh.length;
       newBox = box(fresh.length, due, (Date.now() - Math.min(...fresh)) / 60000);
       if (lateLeft > 0) {
         state = 'late'; color = 'var(--red)'; leftShown = lateLeft;
-        countdown = '⏰ Past goal';
+        countdown = '⏰ Past deadline';
         msg = '';   // Left already shows what's still due; the blue box needs the room
       } else {
         state = 'done'; color = 'var(--green)'; check = hm(due) + ' done';
@@ -409,18 +464,19 @@
       msg = shipped ? 'Great work, team! 🎉' : 'Nothing in the queue right now.';
     } else if (minsLeft <= 0) {
       state = 'late'; color = 'var(--red)';
-      countdown = '⏰ Past goal';
+      countdown = '⏰ Past deadline';
       msg = left + ' to go — finish strong!';
     } else {
       // Next checkpoint: the coming :00 or :30, or the deadline if that's sooner.
-      // The share of the remaining orders due by then, at an even pace to the deadline.
-      const checkpoint = Math.min(due, Math.floor(now / 30) * 30 + 30);
-      const byCheckpoint = Math.max(1, Math.ceil(left * (checkpoint - now) / minsLeft));
+      // The share of the remaining orders due by then, at an even pace to the goal
+      // (or to the deadline once the goal time has passed).
+      const checkpoint = Math.min(target, Math.floor(now / 30) * 30 + 30);
+      const byCheckpoint = Math.max(1, Math.ceil(left * (checkpoint - now) / (target - now)));
       state = 'go';
-      color = minsLeft < 60 ? 'var(--orange)' : pct >= .5 ? 'var(--green)' : 'var(--blue)';
-      countdown = '⏱ ' + fmtLeft(minsLeft) + ' left';
+      color = now >= goal || goal - now < 30 ? 'var(--orange)' : pct >= .5 ? 'var(--green)' : 'var(--blue)';
+      countdown = now < goal ? '⏱ ' + fmtLeft(goal - now) + ' to goal' : '⏱ ' + fmtLeft(minsLeft) + ' to deadline';
       const cheer = CHEERS[Math.floor(Date.now() / 120000) % CHEERS.length];
-      msg = checkpoint >= due
+      msg = checkpoint >= target
         ? 'Last stretch: <b style="color:' + color + '">' + left + ' to go</b>'
         : 'Next goal: <b style="color:' + color + '">' + byCheckpoint + ' more by ' + fmtHM(checkpoint).replace(/ [AP]M$/, '') + '</b>';
       msg += '<div class="cheer">' + cheer + '</div>';
@@ -433,7 +489,7 @@
           ? '<div class="pct" style="color:var(--green)">✓</div><div class="pct-label">' + check + '</div>'
           : '<div class="pct">' + Math.round(pct * 100) + '%</div><div class="pct-label">done</div>') + '</div></div>'
       + '<div class="goal-body">'
-      + '<div class="goal-title">' + g.label + ' <span>by ' + fmtHM(due) + '</span></div>'
+      + '<div class="goal-title">' + g.label + ' <span>goal ' + hm(goal) + ' · due ' + hm(due) + '</span></div>'
       + '<div class="goal-nums"><div>Shipped<b style="color:var(--green)">' + shipped + '</b></div>'
       + (state === 'done' && newBox ? '' : '<div>Left<b>' + leftShown + '</b></div>')
       + (newCount ? '<div class="newnum">New<b style="color:var(--blue)">' + newCount + '</b></div>' : '') + '</div>'
@@ -441,6 +497,84 @@
       + (msg ? '<div class="motivator">' + msg + '</div>' : '')
       + newBox
       + '</div>';
+
+    // Orders still owed today that someone can work on now (not the blue box,
+    // not orders stuck on stock), for the "Next up" panel.
+    const owed = mem.metAt != null ? 0 : left - fresh.length;
+    return { left: Math.max(0, owed - (seg.blocked || 0)), goal, due };
+  }
+
+  // ── next up ──
+  // One task at a time: orders first, then putaway > replenish > count, with
+  // email, manifests and close-out at their own times. Tasks clear when the data
+  // says they're done; manifests and close-out just time out.
+  function taskList(d2c, b2b) {
+    const now = minutesNow(), t = tasks || {}, list = [];
+    const between = ([a, b]) => now >= parseHM(a) && now < parseHM(b);
+    const s = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
+    const bare = m => fmtHM(m).replace(/ [AP]M$/, '');
+    const mail = t.tickets ? (t.tickets.unassigned || 0) + (t.tickets.warehouse || 0) : 0;
+    const email = mail && now >= parseHM(DAY.email[0]) && { id: 'email', icon: '💬', color: 'var(--pink)', short: 'customer emails',
+      head: 'Answer ' + s(mail, 'customer email'), detail: 'In Keeping. Reassign anything you need help with.' };
+
+    const orders = [['D2C', d2c], ['B2B', b2b]].filter(([, g]) => g.left > 0).map(([name, g]) => ({
+      id: name, icon: '📦', color: 'var(--blue)', short: 'ship ' + name,
+      head: 'Ship ' + s(g.left, name + ' order'),
+      detail: now < g.goal ? 'Goal ' + bare(g.goal) : now < g.due ? 'Due by ' + bare(g.due) : 'Get these out first',
+    }));
+    const manifests = between(DAY.manifests) && { id: 'manifests', icon: '🚚', color: 'var(--orange)', short: 'UPS manifests',
+      head: 'Print the UPS manifests', detail: 'Get everything staged for pickup' };
+
+    if (email && between(DAY.email)) list.push(email);
+    if (manifests && now >= parseHM(DAY.manifests[0]) + 15) list.push(manifests);   // last call, even with orders open
+    list.push(...orders);
+    if (manifests && !list.includes(manifests)) list.push(manifests);
+    const closing = now >= parseHM(DAY.closeout);   // UPS may come any time now, so close-out goes ahead of email
+    if (email && !closing && !list.includes(email)) list.push(email);
+
+    if (closing) {
+      list.push({ id: 'closeout', icon: '🧹', color: 'var(--green)', short: 'close out',
+        head: 'Close out the day', detail: 'Restock the packstation  •  Note low supplies  •  Sweep' });
+      if (email) list.push(email);
+      return { list, mail };
+    }
+
+    const put = t.putaway || [];
+    if (put.length) {
+      const locs = [...new Set(put.map(x => x.loc.replace(/^container\s+/i, '')))];
+      list.push({ id: 'putaway', icon: '📥', color: 'var(--teal)', short: 'put away stock',
+        head: 'Put away ' + s(put.length + (t.putawayMore || 0), 'item') + ' from ' + locs.slice(0, 3).join(', ') + (locs.length > 3 ? '…' : ''),
+        detail: put.slice(0, 4).map(x => x.sku + ' ×' + x.qty).join('  •  ') });
+    }
+    const rep = t.replenish || [];
+    if (rep.length) {
+      list.push({ id: 'replenish', icon: '🔄', color: 'var(--purple)', short: 'replenish bins',
+        head: 'Replenish ' + s(rep.length + (t.replenishMore || 0), 'pick bin'),
+        detail: rep.slice(0, 2).map(x => x.sku + ' ×' + x.units + ': ' + x.from + ' → ' + x.to).join('  •  ') });
+    }
+    if (t.count && !t.count.doneToday && now < parseHM(DAY.lastCount)) {
+      list.push({ id: 'count', icon: '🔢', color: 'var(--yellow)', short: 'cycle count',
+        head: 'Cycle count: ' + t.count.label,
+        detail: t.count.last ? 'Last counted ' + new Date(t.count.last).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : 'Not counted yet' });
+    }
+    return { list, mail };
+  }
+
+  function renderNext(d2c, b2b) {
+    const el = document.getElementById('next'), now = minutesNow();
+    const weekend = !AT && /^S/.test(nowParts().weekday);
+    if (weekend || now < parseHM(DAY.start) || now >= parseHM(DAY.end)) { el.classList.remove('show'); return; }
+    const { list, mail } = taskList(d2c, b2b);
+    // Without the task feed, don't claim everything is done.
+    if (!list.length && !tasks) { el.classList.remove('show'); return; }
+    const top = list[0] || { id: 'clear', icon: '🎉', color: 'var(--green)', head: 'All caught up. Nice work!', detail: 'New orders will show up here' };
+    el.style.setProperty('--c', top.color);
+    el.innerHTML = '<div class="icon">' + top.icon + '</div><div class="main"><div class="kick">Next up</div>'
+      + '<div class="head">' + esc(top.head) + '</div><div class="detail">' + esc(top.detail) + '</div></div>'
+      + '<div class="side">'
+      + (mail && top.id !== 'email' ? '<div class="mail">💬 ' + mail + (mail === 1 ? ' email' : ' emails') + ' waiting</div>' : '')
+      + (list[1] ? '<div class="then">Then: <b>' + esc(list[1].short) + '</b></div>' : '') + '</div>';
+    el.classList.add('show');
   }
 
   function esc(x) { return String(x).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]); }
@@ -589,24 +723,28 @@
   function renderAll() {
     renderClock();
     if (data) {
-      renderGoal('d2c', data.d2c || {}, GOALS.d2c);
-      renderGoal('b2b', data.b2b || {}, GOALS.b2b);
+      renderNext(renderGoal('d2c', data.d2c || {}, GOALS.d2c), renderGoal('b2b', data.b2b || {}, GOALS.b2b));
       renderTiles(data);
       renderBulk(data);
       renderUnpickable(data);
       renderWeek(data);
       renderReleases(data);
       renderLast(data);
-      document.body.classList.toggle('three', !PORTRAIT.matches && document.querySelectorAll('.bulk.show').length >= 3);
-      document.body.classList.toggle('ptight', PORTRAIT.matches && document.querySelectorAll('.bulk.show').length >= 2);
+      document.body.classList.toggle('four', document.querySelectorAll('.bulk.show, .next.show').length >= 4);
+      document.body.classList.toggle('three', !PORTRAIT.matches && document.querySelectorAll('.bulk.show, .next.show').length >= 3);
+      document.body.classList.toggle('ptight', PORTRAIT.matches && document.querySelectorAll('.bulk.show, .next.show').length >= 2);
       document.body.classList.toggle('tight', !PORTRAIT.matches &&
-        document.querySelectorAll('.bulk.show').length + document.querySelectorAll('.releases.show').length >= 2);
+        document.querySelectorAll('.bulk.show, .next.show, .releases.show').length >= 2);
     }
     renderFooter();
   }
 
   // ── data ──
   function demoData() {
+    if (params.has('clear')) return { ...demoFull(), d2c: { toShip: 0, shipped: 58, arrivals: [] }, b2b: { toShip: 0, shipped: 3, arrivals: [] }, unpickable: 0, bulk: [], weekly: null };
+    return demoFull();
+  }
+  function demoFull() {
     return {
       preorderHeld: 47, otherHolds: 6, otherHoldNumbers: ['#88102', '1449201733', '#88311', '830051207', '#88420', '149150112'],
       backordered: 5, backorderNumbers: ['1449136860', '#87659', '830049475', '149145288', '423764370'],
@@ -625,6 +763,29 @@
         { name: 'Demo Release Four — 7"', releaseDate: new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(Date.now() + 20 * 86400000)), orders: 9, units: 9 },
       ],
     };
+  }
+
+  function demoTasks() {
+    return {
+      putaway: [{ sku: 'DEMO-100', loc: 'Receiving', qty: 300 }, { sku: 'DEMO-205', loc: 'Container AA005', qty: 75 }],
+      replenish: [{ sku: 'DEMO-310', units: 25, from: 'MW-02-B3', to: 'P1-C-04', urgent: true }, { sku: 'DEMO-311', units: 12, from: 'MW-04-H1', to: 'P1-F-11' }, { sku: 'DEMO-312', units: 8, from: 'MW-01-A2', to: 'P2-A-02' }],
+      count: { label: 'P1 — Column F', last: '2026-10-02T18:00:00Z', doneToday: false },
+      tickets: { unassigned: 2, warehouse: 1 },
+    };
+  }
+
+  // Suggestions between orders. Keeps the last good list for 15 minutes, then drops it.
+  let tasksOk = 0;
+  async function loadTasks() {
+    if (demo) { tasks = demoTasks(); if (params.get('clear') === 'all') tasks = {}; renderAll(); return; }
+    if (!key) return;
+    try {
+      const res = await fetch(WORKER + '/dashboard/summary?part=tasks&key=' + encodeURIComponent(key), { cache: 'no-store' });
+      const body = await res.json();
+      if (!res.ok || !Array.isArray(body.putaway)) throw new Error('no task list');
+      tasks = body; tasksOk = Date.now();
+    } catch (e) { if (Date.now() - tasksOk > 15 * 60000) tasks = null; }
+    renderAll();
   }
 
   async function load() {
@@ -648,8 +809,10 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
 
   load();
+  loadTasks();
   keepAwake();
   setInterval(load, REFRESH_MS);
+  setInterval(loadTasks, REFRESH_MS);
   setInterval(renderAll, 1000);
   // Reload the page itself at 4 AM so design changes reach the TV without anyone touching it.
   const loadedAt = Date.now();

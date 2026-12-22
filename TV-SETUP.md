@@ -13,9 +13,16 @@ https://fatpossumrecords.github.io/fat-possum-inventory/tv.html?key=<DASHBOARD_K
 After the first visit the key is remembered, but use the full URL in the
 start-up settings below anyway.
 
-Options you can add to the URL: `&d2c=12:00&b2b=15:00` (deadlines, 24-hour),
+Options you can add to the URL: `&d2cgoal=11:00&b2bgoal=14:00` (goals, 24-hour),
+`&d2c=12:00&b2b=15:00` (deadlines),
 `&bulk=5` (how many identical orders before the bulk-ship banner shows; default 4).
-`tv.html?demo=1` shows made-up numbers.
+`tv.html?demo=1` shows made-up numbers; add `&at=14:30` to preview a time of day
+and `&clear=orders` to see it with every order shipped.
+
+**Going back to the old screen:** `tv-classic.html` is the dashboard exactly as it
+was before "Next up" and the 11:00 / 2:00 goals. Change `tv.html` to
+`tv-classic.html` in the TV's start URL (keep the `?key=…` part). It uses the same
+key and the same live numbers, so you can switch either way at any time.
 
 ---
 
@@ -110,10 +117,27 @@ and the Worker reuses its numbers for a minute), so on a busy stretch Shipped
 Today and In Totes can trail Packiyo's dashboard by a few orders.
 
 **D2C / B2B donuts:** shipped today vs. still to ship. An order is B2B when it
-carries the `B2B` tag; everything else is D2C. The countdown is to the deadline in
-Central time. "Next goal" breaks what's left into the coming half hour: the
-orders left × (minutes to the next :00 or :30 ÷ minutes to the deadline),
+carries the `B2B` tag; everything else is D2C. The countdown is to the goal
+(D2C 11:00, B2B 2:00), then to the deadline (12:00, 3:00), in Central time. "Next goal" breaks what's left into the coming half hour: the
+orders left × (minutes to the next :00 or :30 ÷ minutes to the goal or deadline),
 i.e. the share you'd need to ship by then at an even pace.
+
+**Next up panel (weekdays 8:00–5:00):** one task at a time, with the one after it
+under "Then". In order:
+
+1. Orders still due today, D2C then B2B. Orders in the blue box and orders that
+   can't be picked don't hold it up.
+2. **Put away** anything in *Receiving* or an *AA* container. *Receiving
+   (Unsellable)*, *Received Returns* and *Reship* are ignored.
+3. **Replenish** pick bins, from the same math as the app's Replenishment page
+   at its default settings, urgent bins first.
+4. **Cycle count**, the section the Cycle Count page suggests. Shows until one
+   count is finished that day, and not after 3:30.
+
+3:00–3:30 is the UPS manifest reminder, and from 3:45 it's close-out (restock the
+packstation, note low supplies, sweep). Those two are reminders on a timer: the TV
+can't tell whether they were done. The rest clear by themselves: moved stock drops
+off within a couple of minutes, new stock appears within about 30–45 minutes.
 
 **Goal met:** when the D2C or B2B queue reaches 0 before its deadline, that
 goal is marked met for the rest of the day ("✅ Met at 11:42 AM", a check in the
@@ -125,7 +149,7 @@ across reloads and reboots; it resets at midnight.
 After the deadline, only orders that reached Packiyo before it count against
 the goal. If those are all shipped, the panel turns green ("✅ 12:00 orders
 done") even if the goal was missed by a few minutes; if some are still waiting
-it stays red ("Past goal", Left = those orders). Either way, orders that arrived
+it stays red ("Past deadline", Left = those orders). Either way, orders that arrived
 after the deadline go in the blue box ("🆕 8 new since 12:00"), which pulses once
 the oldest of them has waited an hour.
 
