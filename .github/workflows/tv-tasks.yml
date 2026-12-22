@@ -1,6 +1,12 @@
 name: Warehouse TV Tasks (Every 30 min)
 
 on:
+  # GitHub skips most scheduled runs on this repo (a few a day actually happen).
+  # Shipment Notification is started every 5 minutes from outside GitHub, so
+  # this follows it, about every 30 minutes. The schedule below is the fallback.
+  workflow_run:
+    workflows: ['Shipment Notification (Every 30 min)']
+    types: [completed]
   schedule:
     # Every 30 min on weekdays, covering 7am-5pm Central in both CDT and CST.
     # Off the hour because GitHub delays jobs scheduled exactly on it.
@@ -21,6 +27,14 @@ concurrency:
 
 jobs:
   tv-tasks:
+    # Only look twice an hour (with a second chance 5 minutes later); the script
+    # then skips it if the list is fresh or it's outside warehouse hours.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      contains(github.event.workflow_run.created_at, ':00:') ||
+      contains(github.event.workflow_run.created_at, ':05:') ||
+      contains(github.event.workflow_run.created_at, ':30:') ||
+      contains(github.event.workflow_run.created_at, ':35:')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -33,5 +47,6 @@ jobs:
           PACKIYO_TOKEN: ${{ secrets.PACKIYO_TOKEN }}
           GIST_ID:       ${{ secrets.GIST_ID }}
           GIST_TOKEN:    ${{ secrets.GIST_TOKEN }}
+          ONLY_IF_DUE:   ${{ github.event_name != 'workflow_dispatch' }}
           DRY_RUN:       ${{ github.event.inputs.dry_run || 'false' }}
         run: node scripts/tv-tasks.js

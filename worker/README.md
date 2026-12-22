@@ -75,7 +75,8 @@ page URL) to see the banner on a day that isn't Friday.
 
 `GET /dashboard/summary?part=tasks&key=…` feeds the TV's "Next up" panel
 (`worker/tv-tasks.js`). The suggestions come from `scripts/tv-tasks.js`, run by
-the **Warehouse TV Tasks** GitHub Action every 30 minutes on weekdays and saved
+the **Warehouse TV Tasks** GitHub Action about every 30 minutes on weekdays
+(it follows the Shipment Notification job, because GitHub skips most scheduled runs) and saved
 to `fp_tv_tasks.json` in the Gist; the Worker rechecks each item against live
 Packiyo stock.
 
