@@ -22,6 +22,7 @@ const PACKIYO_TOKEN = process.env.PACKIYO_TOKEN;
 const GIST_ID       = process.env.GIST_ID;
 const GIST_TOKEN    = process.env.GIST_TOKEN;
 const DRY_RUN       = process.env.DRY_RUN === 'true';
+const ONLY_IF_DUE   = process.env.ONLY_IF_DUE === 'true';   // automatic runs: skip when not needed
 const OUT_FILE      = 'fp_tv_tasks.json';
 const MAX_REPLENISH = 6;
 const MAX_PUTAWAY   = 12;
@@ -125,6 +126,14 @@ async function putawayList() {
 
 (async () => {
   for (const k of ['PACKIYO_TOKEN', 'GIST_ID', 'GIST_TOKEN']) if (!process.env[k]) throw new Error('Missing ' + k);
+
+  if (ONLY_IF_DUE) {
+    const t = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date()).map(p => [p.type, p.value]));
+    if (/^S/.test(t.weekday) || +t.hour < 7 || +t.hour >= 17) { console.log('Outside warehouse hours: skipped'); return; }
+    const last = JSON.parse(await readGist(OUT_FILE) || '{}').at;
+    if (last && Date.now() - Date.parse(last) < 20 * 60000) { console.log('List is fresh: skipped'); return; }
+  }
 
   const preorders = JSON.parse(await readGist('fp_preorders.json') || '{}');
   const history = JSON.parse(await readGist('fp_cycle_counts_v2.json') || await readGist('fp_cycle_counts.json') || '[]');
