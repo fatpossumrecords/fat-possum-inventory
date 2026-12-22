@@ -36,5 +36,5 @@ jobs:
           PACKIYO_TOKEN: ${{ secrets.PACKIYO_TOKEN }}
           GIST_ID:       ${{ secrets.GIST_ID }}
           GIST_TOKEN:    ${{ secrets.GIST_TOKEN }}
-          DRY_RUN:       ${{ github.event.inputs.dry_run || (github.event_name == 'push' && 'true') || 'false' }}
+          DRY_RUN:       ${{ github.event.inputs.dry_run || 'false' }}
         run: node scripts/tv-tasks.js

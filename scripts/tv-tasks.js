@@ -97,7 +97,7 @@ function loadApp(campaigns, history) {
 const isPutawayLoc = name => /^receiving$/i.test(name.trim()) || /^(container\s+)?AA\d+$/i.test(name.trim());
 
 async function putawayList() {
-  const out = [], productIds = {};   // productIds: sku -> Packiyo id
+  const out = [], productIds = {}, stockAt = {};   // sku -> Packiyo id; 'sku|location' -> quantity
   for (let page = 1, last = 1; page <= last && page <= 60; page++) {
     const r = await packiyoFetch(`/products?include=location_products.location&page[number]=${page}&page[size]=100`);
     const m = (r.meta && (r.meta.page || r.meta)) || {};
@@ -113,13 +113,14 @@ async function putawayList() {
         const lp = lps[ref.id];
         const locId = lp && lp.relationships && lp.relationships.location && lp.relationships.location.data && lp.relationships.location.data.id;
         const qty = parseInt(lp && lp.attributes && lp.attributes.quantity_on_hand) || 0;
+        if (locId && qty) stockAt[(p.attributes.sku || '') + '|' + locs[locId]] = qty;
         if (locId && qty > 0 && isPutawayLoc(locs[locId] || '')) {
           out.push({ productId: p.id, sku: p.attributes.sku || '', loc: locs[locId], qty });
         }
       }
     }
   }
-  return { items: out, productIds };
+  return { items: out, productIds, stockAt };
 }
 
 (async () => {
@@ -141,7 +142,7 @@ async function putawayList() {
     .sort((a, b) => (b.priority === 'urgent') - (a.priority === 'urgent') || b.velocity - a.velocity);
   const replenish = due.slice(0, MAX_REPLENISH).map(r => ({
     productId: putaway.productIds[r.sku] || null, sku: r.sku, name: r.name.slice(0, 80), units: Math.min(r.suggest, r.bulkQty),
-    from: r.bulkLocs[0].name, to: r.pickLocs[0], urgent: r.priority === 'urgent', pickQty: r.pickQty,
+    from: r.bulkLocs[0].name, to: r.pickLocs[0], urgent: r.priority === 'urgent', binQty: putaway.stockAt[r.sku + '|' + r.pickLocs[0]] || 0,
   }));
 
   const next = app.run('ccSuggestSubZone()');

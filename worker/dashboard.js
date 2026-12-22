@@ -10,6 +10,8 @@
    One Packiyo pass every CACHE_MS at most, however many screens poll.
    ============================================================ */
 
+import { loadTasks, keepingCheck } from './tv-tasks.js';
+
 const PACKIYO_BASE = 'https://fatpossum.app.packiyo.com/api/v1';
 const TZ           = 'America/Chicago';
 const CACHE_MS     = 60 * 1000;
@@ -43,6 +45,16 @@ export async function handleDashboard(request, url, env, corsHeaders, readGistFi
   if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
   if (!env.DASHBOARD_KEY) return json({ error: 'Dashboard is not set up (no DASHBOARD_KEY secret)' }, 503);
   if (url.searchParams.get('key') !== env.DASHBOARD_KEY) return json({ error: 'Bad dashboard key' }, 401);
+
+  // The TV's "Next up" suggestions, fetched separately from the order numbers.
+  const part = url.searchParams.get('part');
+  if (part) {
+    try {
+      if (part === 'tasks') return json(await loadTasks(env, readGistFile, packiyoGet, startOfTodayISO()));
+      if (part === 'keeping-check') return json(await keepingCheck(env));
+      return json({ error: 'Unknown part' }, 400);
+    } catch (e) { return json({ error: e.message }, 502); }
+  }
 
   // Friday "this week" banner data; ?week=1 forces it on other days (for testing).
   const weekly = (isFridayCT() || url.searchParams.get('week') === '1') ? await loadWeekly(env) : null;
@@ -106,8 +118,9 @@ async function buildSummary(env, readGistFile) {
     ups: { d2c: 0, b2b: 0 },
     // arrivals: when each waiting order reached Packiyo, so the TV can tell
     // orders due by the goal time from ones that came in after it.
-    d2c: { toShip: 0, shipped: 0, arrivals: [] },
-    b2b: { toShip: 0, shipped: 0, arrivals: [] },
+    // blocked: waiting orders nobody can pick right now, so "Next up" can move on.
+    d2c: { toShip: 0, shipped: 0, blocked: 0, arrivals: [] },
+    b2b: { toShip: 0, shipped: 0, blocked: 0, arrivals: [] },
   };
   const bulkGroups = {};      // contents key -> { count, label }
   const unpickableSkus = {};  // sku -> number of unpickable orders it's on
@@ -147,6 +160,7 @@ async function buildSummary(env, readGistFile) {
     if (a.created_at) c[seg].arrivals.push(a.created_at);
     if (!truthy(a.ready_to_pick)) {
       c.unpickable++;
+      if (!toteOf(o)) c[seg].blocked++;
       for (const sku of new Set(linesOf(o).map(l => l.sku))) unpickableSkus[sku] = (unpickableSkus[sku] || 0) + 1;
     }
     if (toteOf(o)) c.inTotes++;
