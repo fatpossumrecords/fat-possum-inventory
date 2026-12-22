@@ -12,7 +12,7 @@
   Goals can be changed with ?d2cgoal=11:00&b2bgoal=14:00, deadlines with
   ?d2c=12:00&b2b=15:00, and the bulk-ship flag threshold with ?bulk=4.
   ?demo=1&at=14:30 previews any time of day; &clear=orders empties the order
-  queues, &clear=all the task list too.
+  queues, &clear=all the task list too, &alerts=0 to 3 sets how many banners show.
   tv-classic.html is this screen as it was before "Next up" (Dec 2026).
 -->
 <style>
@@ -72,8 +72,9 @@
   .bulk .head { font-size: 2.1vw; text-transform: uppercase; letter-spacing: .03em; }
   .bulk .detail { font-size: 1.4vw; font-weight: 700; opacity: .85; }
   .bulk.alert { background: var(--red); color: #fff; animation: none; }
-  /* Three banners at once (Friday with bulk + can't-pick): one line each. */
+  /* Three strips at once (alerts, Next up, releases): one line per alert. */
   body.three .bulk { padding: .5vh 2vw; gap: 1vw; }
+  body.three .goal { padding-top: 1vh; padding-bottom: 1vh; }
   body.three .bulk > div:last-child { display: flex; align-items: baseline; gap: 1.5vw; min-width: 0; }
   body.three .bulk .icon { font-size: 2vw; }
   body.three .bulk .head { font-size: 1.7vw; white-space: nowrap; }
@@ -122,8 +123,8 @@
   .donut .pct { font-size: 5.2vw; font-size: min(5.2vw, 25cqh); font-weight: 900; line-height: 1; }
   .donut .pct-label { font-size: 1vw; color: var(--ink-2); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; margin-top: .4vh; }
   .goal-body { display: flex; flex-direction: column; justify-content: safe center; gap: 1.2vh; min-width: 0; max-height: 100%; overflow: hidden; }
-  .goal-title { font-size: 3.2vw; font-weight: 900; line-height: 1; }
-  .goal-title span { color: var(--ink-2); font-weight: 700; font-size: 1.8vw; }
+  .goal-title { font-size: 3.2vw; font-weight: 900; line-height: 1; white-space: nowrap; }
+  .goal-title span { color: var(--ink-2); font-weight: 700; font-size: 1.5vw; }
   .goal-nums { display: flex; gap: 2.4vw; }
   .goal-nums div { font-size: 1.1vw; color: var(--ink-2); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
   .goal-nums b { display: block; font-size: 4.2vw; color: var(--ink); line-height: 1.05; letter-spacing: 0; }
@@ -145,6 +146,19 @@
   body.tight .newbox { font-size: 1.8vw; padding: .5vh 1vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.tight .newbox small { display: none; }
   .cheer { font-size: 1.4vw; font-weight: 600; color: var(--ink-2); line-height: 1.25; }
+
+  /* ── fitting (see fit() below): each step gives up the next least important thing ── */
+  body.fit1 .cheer { display: none; }
+  body.fit2 .motivator { display: none; }
+  body.fit3 .goal { padding-top: .8vh; padding-bottom: .8vh; }
+  body.fit3 .goal-body { gap: .3vh; }
+  body.fit3 .goal-title { font-size: 2.3vw; }
+  body.fit3 .goal-nums b { font-size: 2.9vw; line-height: 1; }
+  body.fit3 .countdown { font-size: 1.8vw; line-height: 1.15; }
+  body.fit3 .newbox small { display: none; }
+  body.fit4 .releases { display: none; }
+  body.fit5 .newnum { display: block; }
+  body.fit5 .newbox { display: none; }
 
   /* ── pre-order release strip ── */
   .releases { display: none; flex-direction: column; gap: .6vh; flex: 0 0 auto; }
@@ -269,6 +283,9 @@
     body.four .bulk { padding: .4vh 3.5vw; }
     body.four .bulk .detail, body.four .next .detail, body.four .next .kick { display: none; }
     body.four .goals { min-height: 26vh; }
+    body.fit3 .goal-title { font-size: 4.6vw; }
+    body.fit3 .goal-nums b { font-size: 5vw; }
+    body.fit3 .countdown { font-size: 3.6vw; }
     body.four .goal { padding: .5vh 4vw; }
     body.four .goal-body { gap: .2vh; }
     body.four .goal-title { font-size: 4.6vw; }
@@ -660,8 +677,8 @@
     const el = document.getElementById('releases');
     const list = (d.releases || []).slice(0, 4);
     if (!list.length) { el.classList.remove('show'); return; }
-    // Alert banners win the space: with both up, the schedule steps aside.
-    if (document.querySelectorAll('.bulk.show').length >= 2) { el.classList.remove('show'); return; }
+    // Alerts win the space: with bulk ship or can't-be-picked up, the schedule steps aside.
+    if (document.querySelector('#bulk.show, #unpick.show')) { el.classList.remove('show'); return; }
     el.innerHTML = '<div class="label">📅 Pre-order releases</div><div class="row">' + list.map(r => {
       const days = daysUntil(r.releaseDate);
       const date = new Date(r.releaseDate + 'T12:00:00Z');
@@ -720,6 +737,21 @@
       : (lastErr && (!lastOk || stale)) ? '⚠ Can’t reach Packiyo: ' + lastErr : '';
   }
 
+  // Nothing may be cut off, whatever mix of banners is up and whatever size the
+  // streamer reports: measure, and drop things in order until it all fits.
+  const FIT_STEPS = ['fit1', 'fit2', 'fit3', 'fit4', 'fit5'];
+  function overflows() {
+    if (document.querySelector('footer').getBoundingClientRect().bottom > window.innerHeight + 1) return true;
+    return [...document.querySelectorAll('.goal-body')].some(b => {
+      const end = b.getBoundingClientRect().bottom + 1;
+      return [...b.children].some(c => { const q = c.getBoundingClientRect(); return q.height && q.bottom > end; });
+    });
+  }
+  function fit() {
+    document.body.classList.remove(...FIT_STEPS);
+    for (const step of FIT_STEPS) { if (!overflows()) return; document.body.classList.add(step); }
+  }
+
   function renderAll() {
     renderClock();
     if (data) {
@@ -730,13 +762,14 @@
       renderWeek(data);
       renderReleases(data);
       renderLast(data);
-      document.body.classList.toggle('four', document.querySelectorAll('.bulk.show, .next.show').length >= 4);
-      document.body.classList.toggle('three', !PORTRAIT.matches && document.querySelectorAll('.bulk.show, .next.show').length >= 3);
+      document.body.classList.toggle('four', document.querySelectorAll('.bulk.show, .next.show').length >= (PORTRAIT.matches ? 3 : 4));
+      document.body.classList.toggle('three', !PORTRAIT.matches && document.querySelectorAll('.bulk.show, .next.show, .releases.show').length >= 3);
       document.body.classList.toggle('ptight', PORTRAIT.matches && document.querySelectorAll('.bulk.show, .next.show').length >= 2);
       document.body.classList.toggle('tight', !PORTRAIT.matches &&
         document.querySelectorAll('.bulk.show, .next.show, .releases.show').length >= 2);
     }
     renderFooter();
+    if (data) fit();
   }
 
   // ── data ──
@@ -745,6 +778,13 @@
     return demoFull();
   }
   function demoFull() {
+    const d = demoAll(), n = parseInt(params.get('alerts') || '3', 10);   // &alerts=0..3 banners
+    if (n < 3) d.weekly = null;
+    if (n < 2) d.bulk = [];
+    if (n < 1) d.unpickable = 0;
+    return d;
+  }
+  function demoAll() {
     return {
       preorderHeld: 47, otherHolds: 6, otherHoldNumbers: ['#88102', '1449201733', '#88311', '830051207', '#88420', '149150112'],
       backordered: 5, backorderNumbers: ['1449136860', '#87659', '830049475', '149145288', '423764370'],
