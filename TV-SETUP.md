@@ -139,6 +139,12 @@ packstation, note low supplies, sweep). Those two are reminders on a timer: the 
 can't tell whether they were done. The rest clear by themselves: moved stock drops
 off within a couple of minutes, new stock appears within about 30–45 minutes.
 
+**Customer emails:** the number of open Keeping tickets that are unassigned or
+assigned to the warehouse, never who or what they're about. It leads the panel
+9:00–9:30, waits as a pink badge while orders are due, then comes ahead of putaway.
+A ticket stops counting when it's closed, set to pending, or reassigned to someone
+else. Counts run up to about 3 minutes behind.
+
 **Goal met:** when the D2C or B2B queue reaches 0 before its deadline, that
 goal is marked met for the rest of the day ("✅ Met at 11:42 AM", a check in the
 donut, green border), even if more orders arrive later. Orders that come in

@@ -50,6 +50,7 @@ export async function loadTasks(env, readGistFile, packiyoGet, dayStartISO) {
     body.replenishMore = Math.max(0, (list.replenishTotal || 0) - list.replenish.length);
     if (list.count) body.count = { label: list.count.label, last: list.count.last, doneToday: await countedSince(dayStartISO, env, readGistFile) };
   }
+  body.tickets = await loadTickets(env);
   _tasks = { at: Date.now(), body };
   return body;
 }
@@ -80,23 +81,59 @@ async function countedSince(dayStartISO, env, readGistFile) {
 }
 
 // ── KEEPING ─────────────────────────────────────────────────
-// Setup check for the KEEPING_TOKEN secret: which ticket tools the plan allows
-// and what they accept. Tool definitions only, never ticket contents.
-export async function keepingCheck(env) {
-  if (!env.KEEPING_TOKEN) return { ok: false, error: 'No KEEPING_TOKEN secret' };
+// One read-only call to Keeping's MCP server. KEEPING_TOKEN can also change
+// tickets, so only the read tool listed here may ever be called.
+const KEEPING_READS = ['list_conversations'];
+
+async function keepingCall(env, tool, args) {
+  if (!KEEPING_READS.includes(tool)) throw new Error('Keeping tool not allowed: ' + tool);
   const res = await fetch(KEEPING_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.KEEPING_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } }),
   });
-  if (!res.ok) return { ok: false, error: 'Keeping HTTP ' + res.status };
+  if (!res.ok) throw new Error('Keeping HTTP ' + res.status);
   const text = await res.text();
   const line = text.split('\n').find(l => l.startsWith('data:'));
   const msg = JSON.parse(line ? line.slice(5) : text);
-  const tools = (msg.result && msg.result.tools) || [];
-  return {
-    ok: tools.length > 0, count: tools.length,
-    tools: tools.filter(t => /^(search_conversations|list_conversations|get_current_counters|list_agents)$/.test(t.name))
-      .map(t => ({ name: t.name, input: t.inputSchema, output: t.outputSchema || null })),
-  };
+  if (msg.error || !msg.result || msg.result.isError) throw new Error('Keeping refused ' + tool);
+  if (msg.result.structuredContent) return msg.result.structuredContent;
+  return JSON.parse(((msg.result.content || []).find(c => c.type === 'text') || {}).text);
+}
+
+// Open tickets nobody has taken, plus those assigned to the warehouse person
+// (KEEPING_ASSIGNEE, a secret so the name stays out of this public repo).
+// Counts only: no names, subjects or addresses leave the Worker.
+const TICKETS_CACHE = 2 * 60 * 1000;
+const TICKETS_KEEP  = 15 * 60 * 1000;   // show the last good count this long if Keeping is down
+let _tickets = null;   // { at, okAt, body }
+
+async function countOpen(env, assignee) {
+  const r = await keepingCall(env, 'list_conversations', { status: 'open', assignee, limit: 100 });
+  if (!Array.isArray(r.conversations)) throw new Error('Unexpected answer from Keeping');
+  return r.conversations.length;
+}
+
+async function loadTickets(env) {
+  if (!env.KEEPING_TOKEN) return null;
+  if (_tickets && Date.now() - _tickets.at < TICKETS_CACHE) return _tickets.body;
+  try {
+    const [unassigned, warehouse] = await Promise.all([
+      countOpen(env, 'unassigned'), env.KEEPING_ASSIGNEE ? countOpen(env, env.KEEPING_ASSIGNEE) : 0,
+    ]);
+    _tickets = { at: Date.now(), okAt: Date.now(), body: { unassigned, warehouse } };
+  } catch (e) {
+    const okAt = _tickets ? _tickets.okAt : 0;
+    _tickets = { at: Date.now(), okAt, body: Date.now() - okAt < TICKETS_KEEP ? _tickets.body : null };
+  }
+  return _tickets.body;
+}
+
+// Setup check: says why ticket counts are missing. Counts only.
+export async function keepingCheck(env) {
+  if (!env.KEEPING_TOKEN) return { ok: false, error: 'No KEEPING_TOKEN secret' };
+  try {
+    return { ok: true, assigneeSet: !!env.KEEPING_ASSIGNEE, unassigned: await countOpen(env, 'unassigned'),
+      warehouse: env.KEEPING_ASSIGNEE ? await countOpen(env, env.KEEPING_ASSIGNEE) : null };
+  } catch (e) { return { ok: false, assigneeSet: !!env.KEEPING_ASSIGNEE, error: e.message }; }
 }

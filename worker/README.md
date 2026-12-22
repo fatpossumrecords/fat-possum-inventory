@@ -79,7 +79,15 @@ the **Warehouse TV Tasks** GitHub Action every 30 minutes on weekdays and saved
 to `fp_tv_tasks.json` in the Gist; the Worker rechecks each item against live
 Packiyo stock.
 
-`?part=keeping-check&key=…` lists which ticket tools the `KEEPING_TOKEN` secret
-can use (tool definitions only, no tickets). Set the token with
-`npx wrangler secret put KEEPING_TOKEN`. Ticket counts aren't connected yet, so
-the feed returns `tickets: null` and the TV leaves customer email out.
+Customer email counts come from Keeping's MCP server: open unassigned tickets,
+plus open ones assigned to the warehouse person. Two secrets:
+
+```sh
+npx wrangler secret put KEEPING_TOKEN      # Keeping: Settings > Integrations > MCP, Your account
+npx wrangler secret put KEEPING_ASSIGNEE   # that person's full name as it appears in Keeping
+```
+
+The token can also change tickets, so the Worker only ever calls
+`list_conversations`, and only counts leave it. `?part=keeping-check&key=…` says
+what's wrong if the counts are missing. Turning off MCP access in Keeping revokes
+the token.
