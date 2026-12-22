@@ -158,8 +158,7 @@ app's Pre-Orders page, soonest first, with how many held orders and units are
 waiting on each (counted live from Packiyo the same way the Pre-Orders page
 matches them, by SKU). Cards stay gray until release week, then pulse:
 green within 7 days, yellow within 3 days, red on release day (and after it,
-until the campaign is marked released on the Pre-Orders page). It steps aside when both the bulk-ship and can't-be-picked banners are
-up. Releasing or archiving a campaign on the Pre-Orders page drops it here.
+until the campaign is marked released on the Pre-Orders page). It steps aside whenever the bulk-ship or can't-be-picked banner is up. Releasing or archiving a campaign on the Pre-Orders page drops it here.
 
 **Last action box (next to the clock):** the most recent pick into a tote or
 shipment today, e.g. "Shipped #88752 at 1:47 PM — 2 min ago". It turns orange

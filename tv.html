@@ -677,8 +677,8 @@
     const el = document.getElementById('releases');
     const list = (d.releases || []).slice(0, 4);
     if (!list.length) { el.classList.remove('show'); return; }
-    // Alert banners win the space: with both up, the schedule steps aside.
-    if (document.querySelectorAll('.bulk.show').length >= 2) { el.classList.remove('show'); return; }
+    // Alerts win the space: with bulk ship or can't-be-picked up, the schedule steps aside.
+    if (document.querySelector('#bulk.show, #unpick.show')) { el.classList.remove('show'); return; }
     el.innerHTML = '<div class="label">📅 Pre-order releases</div><div class="row">' + list.map(r => {
       const days = daysUntil(r.releaseDate);
       const date = new Date(r.releaseDate + 'T12:00:00Z');
